@@ -43,15 +43,13 @@ class Channel:
     def __init__(self, server: "Server", name: bytes) -> None:
         self.server = server
         self.name = name
-        self.members: Set["Client"] = set()
+        self.members: Set[Client] = set()
         self._topic = b""
         self._key: Optional[bytes] = None
         self._state_path: Optional[Path]
         if self.server.state_dir:
             fs_safe_name = (
-                name.decode(errors="ignore")
-                .replace("_", "__")
-                .replace("/", "_")
+                name.decode(errors="ignore").replace("_", "__").replace("/", "_")
             )
             self._state_path = self.server.state_dir / fs_safe_name
             self._read_state()
@@ -109,9 +107,7 @@ class Client:
     __valid_nickname_regexp = re.compile(
         rb"^[][\\`_^{|}A-Za-z][][\\`_^{|}A-Za-z0-9-]{0,50}$"
     )
-    __valid_channelname_regexp = re.compile(
-        rb"^[&#+!][^\x00\x07\x0a\x0d ,:]{0,50}$"
-    )
+    __valid_channelname_regexp = re.compile(rb"^[&#+!][^\x00\x07\x0a\x0d ,:]{0,50}$")
 
     def __init__(self, server: "Server", socket: Socket) -> None:
         self.server = server
@@ -193,9 +189,7 @@ class Client:
         elif len(arguments) > 0 and arguments[0] == b"END":
             self.__awaiting_cap_end = False
 
-    def __pass_handler(
-        self, command: bytes, arguments: Sequence[bytes]
-    ) -> None:
+    def __pass_handler(self, command: bytes, arguments: Sequence[bytes]) -> None:
         server = self.server
         if command == b"PASS":
             if len(arguments) == 0:
@@ -242,9 +236,7 @@ class Client:
                 b"002 %s :Your host is %s, running version miniircd-%s"
                 % (self.nickname, server.name, VERSION.encode())
             )
-            self.reply(
-                b"003 %s :This server was created sometime" % self.nickname
-            )
+            self.reply(b"003 %s :This server was created sometime" % self.nickname)
             self.reply(
                 b"004 %s %s miniircd-%s o o"
                 % (self.nickname, server.name, VERSION.encode())
@@ -253,9 +245,7 @@ class Client:
             self.send_motd()
             self.__handle_command = self.__command_handler
 
-    def __send_names(
-        self, arguments: Sequence[bytes], for_join: bool = False
-    ) -> None:
+    def __send_names(self, arguments: Sequence[bytes], for_join: bool = False) -> None:
         server = self.server
         valid_channel_re = self.__valid_channelname_regexp
         if len(arguments) > 0:
@@ -270,9 +260,7 @@ class Client:
                 self.reply_403(channelname)
                 continue
             channel = server.get_channel(channelname)
-            if channel.key is not None and (
-                len(keys) <= i or channel.key != keys[i]
-            ):
+            if channel.key is not None and (len(keys) <= i or channel.key != keys[i]):
                 self.reply(
                     b"475 %s %s :Cannot join channel (+k) - bad key"
                     % (self.nickname, channelname)
@@ -286,13 +274,11 @@ class Client:
                 self.channel_log(channel, b"joined", meta=True)
                 if channel.topic:
                     self.reply(
-                        b"332 %s %s :%s"
-                        % (self.nickname, channel.name, channel.topic)
+                        b"332 %s %s :%s" % (self.nickname, channel.name, channel.topic)
                     )
                 else:
                     self.reply(
-                        b"331 %s %s :No topic is set"
-                        % (self.nickname, channel.name)
+                        b"331 %s %s :No topic is set" % (self.nickname, channel.name)
                     )
             names_prefix = b"353 %s = %s :" % (self.nickname, channelname)
             names = b""
@@ -310,13 +296,9 @@ class Client:
                     names += b" " + name
             if names:
                 self.reply(names)
-            self.reply(
-                b"366 %s %s :End of NAMES list" % (self.nickname, channelname)
-            )
+            self.reply(b"366 %s %s :End of NAMES list" % (self.nickname, channelname))
 
-    def __command_handler(
-        self, command: bytes, arguments: Sequence[bytes]
-    ) -> None:
+    def __command_handler(self, command: bytes, arguments: Sequence[bytes]) -> None:
         def away_handler() -> None:
             pass
 
@@ -354,12 +336,7 @@ class Client:
             for channel in sorted_channels:
                 self.reply(
                     b"322 %s %s %d :%s"
-                    % (
-                        self.nickname,
-                        channel.name,
-                        len(channel.members),
-                        channel.topic,
-                    )
+                    % (self.nickname, channel.name, len(channel.members), channel.topic)
                 )
             self.reply(b"323 %s :End of LIST" % self.nickname)
 
@@ -380,9 +357,7 @@ class Client:
                             modes += b" %s" % channel.key
                     else:
                         modes = b"+"
-                    self.reply(
-                        b"324 %s %s %s" % (self.nickname, targetname, modes)
-                    )
+                    self.reply(b"324 %s %s %s" % (self.nickname, targetname, modes))
                     return
                 flag = arguments[1]
                 if flag == b"+k":
@@ -393,35 +368,24 @@ class Client:
                     if irc_lower(channel.name) in self.channels:
                         channel.key = key
                         self.message_channel(
-                            channel,
-                            b"MODE",
-                            b"%s +k %s" % (channel.name, key),
-                            True,
+                            channel, b"MODE", b"%s +k %s" % (channel.name, key), True
                         )
                         self.channel_log(
                             channel, b"set channel key to %s" % key, meta=True
                         )
                     else:
-                        self.reply(
-                            b"442 %s :You're not on that channel" % targetname
-                        )
+                        self.reply(b"442 %s :You're not on that channel" % targetname)
                 elif flag == b"-k":
                     if irc_lower(channel.name) in self.channels:
                         channel.key = None
                         self.message_channel(
                             channel, b"MODE", b"%s -k" % channel.name, True
                         )
-                        self.channel_log(
-                            channel, b"removed channel key", meta=True
-                        )
+                        self.channel_log(channel, b"removed channel key", meta=True)
                     else:
-                        self.reply(
-                            b"442 %s :You're not on that channel" % targetname
-                        )
+                        self.reply(b"442 %s :You're not on that channel" % targetname)
                 else:
-                    self.reply(
-                        b"472 %s %s :Unknown MODE flag" % (self.nickname, flag)
-                    )
+                    self.reply(b"472 %s %s :Unknown MODE flag" % (self.nickname, flag))
             elif targetname == self.nickname:
                 if len(arguments) == 1:
                     self.reply(b"221 %s +" % self.nickname)
@@ -446,18 +410,13 @@ class Client:
                 pass
             elif client and client is not self:
                 self.reply(
-                    b"433 %s %s :Nickname is already in use"
-                    % (self.nickname, newnick)
+                    b"433 %s %s :Nickname is already in use" % (self.nickname, newnick)
                 )
             elif not self.__valid_nickname_regexp.match(newnick):
-                self.reply(
-                    b"432 %s %s :Erroneous Nickname" % (self.nickname, newnick)
-                )
+                self.reply(b"432 %s %s :Erroneous Nickname" % (self.nickname, newnick))
             else:
                 for x in self.channels.values():
-                    self.channel_log(
-                        x, b"changed nickname to %s" % newnick, meta=True
-                    )
+                    self.channel_log(x, b"changed nickname to %s" % newnick, meta=True)
                 oldnickname = self.nickname
                 self.nickname = newnick
                 server.client_changed_nickname(self, oldnickname)
@@ -470,8 +429,7 @@ class Client:
         def notice_and_privmsg_handler() -> None:
             if len(arguments) == 0:
                 self.reply(
-                    b"411 %s :No recipient given (%s)"
-                    % (self.nickname, command)
+                    b"411 %s :No recipient given (%s)" % (self.nickname, command)
                 )
                 return
             if len(arguments) == 1:
@@ -482,8 +440,7 @@ class Client:
             client = server.get_client(targetname)
             if client:
                 client.message(
-                    b":%s %s %s :%s"
-                    % (self.prefix, command, targetname, message)
+                    b":%s %s %s :%s" % (self.prefix, command, targetname, message)
                 )
             elif server.has_channel(targetname):
                 channel = server.get_channel(targetname)
@@ -493,8 +450,7 @@ class Client:
                 self.channel_log(channel, message)
             else:
                 self.reply(
-                    b"401 %s %s :No such nick/channel"
-                    % (self.nickname, targetname)
+                    b"401 %s %s :No such nick/channel" % (self.nickname, targetname)
                 )
 
         def part_handler() -> None:
@@ -513,14 +469,9 @@ class Client:
                 else:
                     channel = self.channels[irc_lower(channelname)]
                     self.message_channel(
-                        channel,
-                        b"PART",
-                        b"%s :%s" % (channelname, partmsg),
-                        True,
+                        channel, b"PART", b"%s :%s" % (channelname, partmsg), True
                     )
-                    self.channel_log(
-                        channel, b"left (%s)" % partmsg, meta=True
-                    )
+                    self.channel_log(channel, b"left (%s)" % partmsg, meta=True)
                     del self.channels[irc_lower(channelname)]
                     server.remove_member_from_channel(self, channelname)
 
@@ -548,10 +499,7 @@ class Client:
                     newtopic = arguments[1]
                     channel.topic = newtopic
                     self.message_channel(
-                        channel,
-                        b"TOPIC",
-                        b"%s :%s" % (channelname, newtopic),
-                        True,
+                        channel, b"TOPIC", b"%s :%s" % (channelname, newtopic), True
                     )
                     self.channel_log(
                         channel, b'set topic to "%s"' % newtopic, meta=True
@@ -600,9 +548,7 @@ class Client:
                             member.realname,
                         )
                     )
-                self.reply(
-                    b"315 %s %s :End of WHO list" % (self.nickname, targetname)
-                )
+                self.reply(b"315 %s %s :End of WHO list" % (self.nickname, targetname))
 
         def whois_handler() -> None:
             if len(arguments) < 1:
@@ -633,13 +579,10 @@ class Client:
                     )
                 )
                 self.reply(
-                    b"318 %s %s :End of WHOIS list"
-                    % (self.nickname, user.nickname)
+                    b"318 %s %s :End of WHOIS list" % (self.nickname, user.nickname)
                 )
             else:
-                self.reply(
-                    b"401 %s %s :No such nick" % (self.nickname, username)
-                )
+                self.reply(b"401 %s %s :No such nick" % (self.nickname, username))
 
         handler_table = {
             b"AWAY": away_handler,
@@ -667,9 +610,7 @@ class Client:
         try:
             handler_table[command]()
         except KeyError:
-            self.reply(
-                b"421 %s %s :Unknown command" % (self.nickname, command)
-            )
+            self.reply(b"421 %s %s :Unknown command" % (self.nickname, command))
 
     def socket_readable_notification(self) -> None:
         try:
@@ -734,9 +675,7 @@ class Client:
             if client != self or include_self:
                 client.message(line)
 
-    def channel_log(
-        self, channel: Channel, message: bytes, meta: bool = False
-    ) -> None:
+    def channel_log(self, channel: Channel, message: bytes, meta: bool = False) -> None:
         if not self.server.channel_log_dir:
             return
         format_string = "[{}] * {} {}\n" if meta else "[{}] <{}> {}\n"
@@ -774,13 +713,10 @@ class Client:
         motdlines = server.get_motd_lines()
         if motdlines:
             self.reply(
-                b"375 %s :- %s Message of the day -"
-                % (self.nickname, server.name)
+                b"375 %s :- %s Message of the day -" % (self.nickname, server.name)
             )
             for line in motdlines:
-                self.reply(
-                    b"372 %s :- %s" % (self.nickname, line.rstrip().encode())
-                )
+                self.reply(b"372 %s :- %s" % (self.nickname, line.rstrip().encode()))
             self.reply(b"376 %s :End of /MOTD command" % self.nickname)
         else:
             self.reply(b"422 %s :MOTD File is missing" % self.nickname)
@@ -934,9 +870,7 @@ class Server:
             del self.nicknames[irc_lower(oldnickname)]
         self.nicknames[irc_lower(client.nickname)] = client
 
-    def remove_member_from_channel(
-        self, client: Client, channelname: bytes
-    ) -> None:
+    def remove_member_from_channel(self, client: Client, channelname: bytes) -> None:
         if irc_lower(channelname) in self.channels:
             channel = self.channels[irc_lower(channelname)]
             channel.remove_client(client)
@@ -957,8 +891,7 @@ class Server:
         serversockets = []
         for port in self.ports:
             s = socket.socket(
-                socket.AF_INET6 if self.ipv6 else socket.AF_INET,
-                socket.SOCK_STREAM,
+                socket.AF_INET6 if self.ipv6 else socket.AF_INET, socket.SOCK_STREAM
             )
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -977,9 +910,7 @@ class Server:
         if self.setuid:
             os.setgid(self.setuid[1])
             os.setuid(self.setuid[0])
-            self.print_info(
-                f"Setting uid:gid to {self.setuid[0]}:{self.setuid[1]}"
-            )
+            self.print_info(f"Setting uid:gid to {self.setuid[0]}:{self.setuid[1]}")
 
         self.init_logging()
         try:
@@ -1001,9 +932,7 @@ class Server:
             "%(asctime)s - %(name)s[%(process)d] - %(levelname)s - %(message)s"
         )
         fh = RotatingFileHandler(
-            self.log_file,
-            maxBytes=self.log_max_bytes,
-            backupCount=self.log_count,
+            self.log_file, maxBytes=self.log_max_bytes, backupCount=self.log_count
         )
         fh.setLevel(log_level)
         fh.setFormatter(formatter)
@@ -1015,11 +944,7 @@ class Server:
         while True:
             iwtd, owtd, ewtd = select.select(
                 serversockets + [x.socket for x in self.clients.values()],
-                [
-                    x.socket
-                    for x in self.clients.values()
-                    if x.write_queue_size() > 0
-                ],
+                [x.socket for x in self.clients.values() if x.write_queue_size() > 0],
                 [],
                 10,
             )
@@ -1073,9 +998,7 @@ def irc_lower(s: bytes) -> bytes:
 
 
 def main() -> None:
-    ap = ArgumentParser(
-        description="miniircd is a small and limited IRC server.",
-    )
+    ap = ArgumentParser(description="miniircd is a small and limited IRC server.")
     ap.add_argument("--version", action="version", version=VERSION)
     ap.add_argument(
         "--channel-log-dir",
@@ -1087,13 +1010,10 @@ def main() -> None:
         ap.add_argument(
             "--chroot",
             metavar="X",
-            help="change filesystem root to directory X after startup"
-            " (requires root)",
+            help="change filesystem root to directory X after startup (requires root)",
             type=Path,
         )
-    ap.add_argument(
-        "--cloak", metavar="X", help="report X as the host for all clients"
-    )
+    ap.add_argument("--cloak", metavar="X", help="report X as the host for all clients")
     ap.add_argument(
         "-d", "--daemon", action="store_true", help="fork and become a daemon"
     )
@@ -1101,9 +1021,7 @@ def main() -> None:
     ap.add_argument(
         "--debug", action="store_true", help="print debug messages to stdout"
     )
-    ap.add_argument(
-        "--listen", metavar="X", help="listen on specific IP address X"
-    )
+    ap.add_argument("--listen", metavar="X", help="listen on specific IP address X")
     ap.add_argument(
         "--log-count",
         metavar="X",
@@ -1111,9 +1029,7 @@ def main() -> None:
         type=int,
         help="keep X log files; default: %(default)s",
     )
-    ap.add_argument(
-        "--log-file", metavar="X", help="store log in file X", type=Path
-    )
+    ap.add_argument("--log-file", metavar="X", help="store log in file X", type=Path)
     ap.add_argument(
         "--log-max-size",
         metavar="X",
@@ -1122,14 +1038,9 @@ def main() -> None:
         help="set maximum log file size to X MiB; default: %(default)s MiB",
     )
     ap.add_argument(
-        "--motd",
-        metavar="X",
-        help="display file X as message of the day",
-        type=Path,
+        "--motd", metavar="X", help="display file X as message of the day", type=Path
     )
-    ap.add_argument(
-        "--pid-file", metavar="X", help="write PID to file X", type=Path
-    )
+    ap.add_argument("--pid-file", metavar="X", help="write PID to file X", type=Path)
     ap.add_argument(
         "-p",
         "--password",
@@ -1139,24 +1050,25 @@ def main() -> None:
     ap.add_argument(
         "--password-file",
         metavar="X",
-        help=(
-            "require connection password stored in file X;"
-            " default: no password"
-        ),
+        help="require connection password stored in file X; default: no password",
         type=Path,
     )
     ap.add_argument(
         "--ports",
         metavar="X",
-        help="listen to ports X (a list separated by comma or whitespace);"
-        " default: 6667 or 6697 if SSL is enabled",
+        help=(
+            "listen to ports X (a list separated by comma or whitespace); default: 6667"
+            " or 6697 if SSL is enabled"
+        ),
     )
     if os.name == "posix":
         ap.add_argument(
             "--setuid",
             metavar="U[:G]",
-            help="change process user (and optionally group) after startup"
-            " (requires root)",
+            help=(
+                "change process user (and optionally group) after startup (requires"
+                " root)"
+            ),
         )
     ap.add_argument(
         "--ssl-cert-file",
@@ -1195,9 +1107,7 @@ def main() -> None:
         args.error("Must specify both --ssl-cert-file and --ssl-key-file")
     if args.ssl_pem_file:
         if args.ssl_cert_file:
-            args.error(
-                "Cannot specify both --ssl-pem-file and --ssl-cert-file"
-            )
+            args.error("Cannot specify both --ssl-pem-file and --ssl-cert-file")
         args.ssl_cert_file = args.ssl_pem_file
         args.ssl_key_file = args.ssl_pem_file
 
@@ -1221,19 +1131,13 @@ def main() -> None:
             ap.error("Must be root to use --setuid")
         matches = args.setuid.split(":")
         if len(matches) == 2:
-            args.setuid = (
-                getpwnam(matches[0]).pw_uid,
-                getgrnam(matches[1]).gr_gid,
-            )
+            args.setuid = (getpwnam(matches[0]).pw_uid, getgrnam(matches[1]).gr_gid)
         elif len(matches) == 1:
-            args.setuid = (
-                getpwnam(matches[0]).pw_uid,
-                getpwnam(matches[0]).pw_gid,
-            )
+            args.setuid = (getpwnam(matches[0]).pw_uid, getpwnam(matches[0]).pw_gid)
         else:
             ap.error(
-                "Specify a user, or user and group separated by a colon,"
-                " e.g. --setuid daemon, --setuid nobody:nobody"
+                "Specify a user, or user and group separated by a colon, e.g. --setuid"
+                " daemon, --setuid nobody:nobody"
             )
     if (
         os.name == "posix"
@@ -1241,10 +1145,9 @@ def main() -> None:
         and (os.getuid() == 0 or os.getgid() == 0)
     ):
         ap.error(
-            "Running this service as root is not recommended. Use the"
-            " --setuid option to switch to an unprivileged account after"
-            " startup. If you really intend to run as root, use"
-            ' "--setuid root".'
+            "Running this service as root is not recommended. Use the --setuid option"
+            " to switch to an unprivileged account after startup. If you really intend"
+            ' to run as root, use "--setuid root".'
         )
 
     ports = []

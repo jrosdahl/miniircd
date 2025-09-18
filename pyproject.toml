@@ -4,6 +4,3 @@ build-backend = "setuptools.build_meta"
 
 [bdist_wheel]
 universal = 1
-
-[tool.black]
-line-length = 79

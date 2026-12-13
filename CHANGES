@@ -1,3 +1,9 @@
+Unreleased:
+
+  * Keep the server running when a client disconnects before its connection
+    can be accepted.
+  * Allow backslashes in nicknames.
+
 2.3 (2023-12-22):
 
   * Implemented support for the CAP ("Client Capability Negotiation") commands.

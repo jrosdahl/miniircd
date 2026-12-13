@@ -3,9 +3,11 @@ from __future__ import annotations
 import errno
 import os
 import re
+import selectors
 import shutil
 import signal
 import socket
+import sys
 import tempfile
 import time
 from types import FrameType
@@ -35,29 +37,38 @@ def test_accept_retries_after_descriptor_exhaustion() -> None:
     server = Server.__new__(Server)
     server.clients = {existing_socket: existing_client}
     server.ssl_context = None
+    read = selectors.EVENT_READ
+    read_write = read | selectors.EVENT_WRITE
     ready = [
-        ([listener], [], []),
-        ([existing_socket], [existing_socket], []),
-        ([listener], [], []),
+        [(Mock(fileobj=listener), read)],
+        [(Mock(fileobj=existing_socket), read_write)],
+        [(Mock(fileobj=listener), read)],
         KeyboardInterrupt,
     ]
     with (
-        patch("miniircd.select.select", side_effect=ready) as select_mock,
+        patch("miniircd.selectors.PollSelector", create=True) as selector_type,
         patch("miniircd.time.monotonic", side_effect=[0.0, 0.0, 0.0, 0.0, 1.0, 1.0]),
         patch("miniircd.Client") as new_client,
         patch.object(server, "print_error") as print_error,
         patch.object(server, "print_info"),
     ):
+        selector = selector_type.return_value.__enter__.return_value
+        selector.select.side_effect = ready
         new_client.return_value.write_queue_size.return_value = 0
         with pytest.raises(KeyboardInterrupt):
             server.run([listener, other_listener])
 
-    all_readers = [listener, other_listener, existing_socket]
-    select_mock.assert_has_calls(
+    selector.select.assert_has_calls([call(10), call(1), call(10)])
+    selector.register.assert_has_calls(
         [
-            call(all_readers, [existing_socket], [], 10),
-            call([other_listener, existing_socket], [existing_socket], [], 1),
-            call(all_readers, [existing_socket], [], 10),
+            call(listener, read),
+            call(other_listener, read),
+            call(existing_socket, read_write),
+            call(other_listener, read),
+            call(existing_socket, read_write),
+            call(listener, read),
+            call(other_listener, read),
+            call(existing_socket, read_write),
         ]
     )
     print_error.assert_called_once()
@@ -65,6 +76,34 @@ def test_accept_retries_after_descriptor_exhaustion() -> None:
     existing_client.socket_writable_notification.assert_called_once()
     assert listener.accept.call_count == 2
     assert server.clients[new_socket] is new_client.return_value
+
+
+def test_reads_socket_with_high_file_descriptor() -> None:
+    if sys.platform != "linux":
+        pytest.skip("Checks the Linux select() descriptor limit")
+
+    import fcntl
+    import resource
+
+    limit, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if limit != resource.RLIM_INFINITY and limit <= 1024:
+        pytest.skip("Open file limit is too low for a descriptor above 1023")
+
+    reader, writer = socket.socketpair()
+    with reader, writer:
+        fd = fcntl.fcntl(reader, fcntl.F_DUPFD, 1024)
+        with socket.socket(fileno=fd) as high_reader:
+            server = Server.__new__(Server)
+            client = Mock(spec=Client)
+            client.write_queue_size.return_value = 0
+            client.socket_readable_notification.side_effect = KeyboardInterrupt
+            server.clients = {high_reader: client}
+
+            writer.sendall(b"x")
+            with pytest.raises(KeyboardInterrupt):
+                server.run([])
+
+            client.socket_readable_notification.assert_called_once()
 
 
 class ServerFixture:

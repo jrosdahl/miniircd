@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-import select
+import selectors
 import socket
 import string
 import sys
@@ -943,37 +943,49 @@ class Server:
         self.logger.addHandler(fh)
 
     def run(self, serversockets: list[Socket]) -> None:
+        # PollSelector accepts high descriptor numbers and needs no extra
+        # descriptor of its own when rebuilding the socket set.
+        selector_type: type[selectors.BaseSelector] = getattr(
+            selectors, "PollSelector", selectors.SelectSelector
+        )
         accept_retry_at = dict.fromkeys(serversockets, time.monotonic())
         last_aliveness_check = time.time()
         while True:
             monotonic_now = time.monotonic()
-            readers = []
+            listeners = []
             timeout = 10.0
             for listener, retry_at in accept_retry_at.items():
                 if retry_at <= monotonic_now:
-                    readers.append(listener)
+                    listeners.append(listener)
                 else:
                     timeout = min(timeout, retry_at - monotonic_now)
-            readers.extend(self.clients)
-            if not readers:
+            if not listeners and not self.clients:
                 # Windows select() requires at least one socket.
                 time.sleep(timeout)
                 continue
 
-            iwtd, owtd, ewtd = select.select(
-                readers,
-                [x.socket for x in self.clients.values() if x.write_queue_size() > 0],
-                [],
-                timeout,
-            )
-            for x in iwtd:
+            with selector_type() as selector:
+                for listener in listeners:
+                    selector.register(listener, selectors.EVENT_READ)
+                for sock, client in self.clients.items():
+                    events = selectors.EVENT_READ
+                    if client.write_queue_size() > 0:
+                        events |= selectors.EVENT_WRITE
+                    selector.register(sock, events)
+                ready = selector.select(timeout)
+
+            for key, events in ready:
+                if not events & selectors.EVENT_READ:
+                    continue
+                x = cast(Socket, key.fileobj)
                 if x in self.clients:
                     self.clients[x].socket_readable_notification()
                 elif not self._handle_server_socket(x):
                     # The listener can stay readable while accept() is failing.
                     accept_retry_at[x] = time.monotonic() + 1.0
-            for x in owtd:
-                if x in self.clients:  # client may have been disconnected
+            for key, events in ready:
+                x = cast(Socket, key.fileobj)
+                if events & selectors.EVENT_WRITE and x in self.clients:
                     self.clients[x].socket_writable_notification()
             now = time.time()
             if last_aliveness_check + 10 < now:

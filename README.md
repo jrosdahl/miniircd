@@ -1,16 +1,12 @@
-miniircd -- A (very) simple Internet Relay Chat (IRC) server
-============================================================
+# miniircd -- A (very) simple Internet Relay Chat (IRC) server
 
-Description
------------
+## Description
 
 miniircd is a small and limited IRC server written in Python. Despite its size,
 it is a functional alternative to a full-blown ircd for private or internal
 use. Installation is simple; no configuration is required.
 
-
-Features
---------
+## Features
 
 * Knows about the basic IRC protocol and commands.
 * Easy installation.
@@ -18,11 +14,9 @@ Features
 * No configuration.
 * No ident lookup (so that people behind firewalls that filter the ident port
   without sending NACK can connect without long timeouts).
-* Reasonably secure when used with --chroot and --setuid.
+* Can run in a chroot jail and drop privileges.
 
-
-Limitations
------------
+## Limitations
 
 * Can't connect to other IRC servers.
 * Only knows the most basic IRC commands.
@@ -32,15 +26,11 @@ Limitations
 * No reverse DNS lookup.
 * No other mechanism to reject clients than requiring a password.
 
-
-Requirements
-------------
+## Requirements
 
 Python 3.9 or newer. Get it at <https://www.python.org>.
 
-
-Installation
-------------
+## Installation
 
 No special installation needed: Just clone the repository and execute miniircd:
 
@@ -72,9 +62,7 @@ If you do want to install miniircd, there are several options:
 
 [miniircd PyPI project]: https://pypi.org/project/miniircd/
 
-
-Using `--chroot` and `--setuid`
--------------------------------
+## Using `--chroot` and `--setuid`
 
 In order to use the `--chroot` or `--setuid` options, you must be using an OS
 that supports these functions (most Unix-like systems), and you must start the
@@ -118,21 +106,15 @@ should look something like this:
     crw-rw-rw- 1 root   root   1, 3 Jun 10 16:16 null
     crw-rw-rw- 1 root   root   1, 9 Jun 10 16:19 urandom
 
-
-License
--------
+## License
 
 GNU General Public License version 2 or later.
 
-
-Primary author
---------------
+## Primary author
 
 - Joel Rosdahl <joel@rosdahl.net>
 
-
-Contributors
-------------
+## Contributors
 
 - Alex Wright
 - Braxton Plaxco

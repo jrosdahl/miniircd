@@ -4,6 +4,7 @@ Unreleased:
   * Keep the server running when a client disconnects before its connection
     can be accepted.
   * Allow backslashes in nicknames.
+  * Retry accepting connections after socket errors.
 
 2.3 (2023-12-22):
 

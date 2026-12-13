@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import os
 import re
 import shutil
@@ -9,8 +10,61 @@ import tempfile
 import time
 from types import FrameType
 from typing import IO
+from unittest.mock import Mock, call, patch
+
+import pytest
+
+from miniircd import Client, Server
 
 SERVER_PORT = 16667
+
+
+def test_accept_retries_after_descriptor_exhaustion() -> None:
+    listener = Mock(spec=socket.socket)
+    other_listener = Mock(spec=socket.socket)
+    existing_socket = Mock(spec=socket.socket)
+    new_socket = Mock(spec=socket.socket)
+    existing_client = Mock(spec=Client)
+    existing_client.socket = existing_socket
+    existing_client.write_queue_size.return_value = 1
+    listener.accept.side_effect = [
+        OSError(errno.EMFILE, "Too many open files"),
+        (new_socket, ("127.0.0.1", 12345)),
+    ]
+
+    server = Server.__new__(Server)
+    server.clients = {existing_socket: existing_client}
+    server.ssl_context = None
+    ready = [
+        ([listener], [], []),
+        ([existing_socket], [existing_socket], []),
+        ([listener], [], []),
+        KeyboardInterrupt,
+    ]
+    with (
+        patch("miniircd.select.select", side_effect=ready) as select_mock,
+        patch("miniircd.time.monotonic", side_effect=[0.0, 0.0, 0.0, 0.0, 1.0, 1.0]),
+        patch("miniircd.Client") as new_client,
+        patch.object(server, "print_error") as print_error,
+        patch.object(server, "print_info"),
+    ):
+        new_client.return_value.write_queue_size.return_value = 0
+        with pytest.raises(KeyboardInterrupt):
+            server.run([listener, other_listener])
+
+    all_readers = [listener, other_listener, existing_socket]
+    select_mock.assert_has_calls(
+        [
+            call(all_readers, [existing_socket], [], 10),
+            call([other_listener, existing_socket], [existing_socket], [], 1),
+            call(all_readers, [existing_socket], [], 10),
+        ]
+    )
+    print_error.assert_called_once()
+    existing_client.socket_readable_notification.assert_called_once()
+    existing_client.socket_writable_notification.assert_called_once()
+    assert listener.accept.call_count == 2
+    assert server.clients[new_socket] is new_client.return_value
 
 
 class ServerFixture:

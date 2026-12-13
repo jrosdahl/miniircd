@@ -943,19 +943,35 @@ class Server:
         self.logger.addHandler(fh)
 
     def run(self, serversockets: list[Socket]) -> None:
+        accept_retry_at = dict.fromkeys(serversockets, time.monotonic())
         last_aliveness_check = time.time()
         while True:
+            monotonic_now = time.monotonic()
+            readers = []
+            timeout = 10.0
+            for listener, retry_at in accept_retry_at.items():
+                if retry_at <= monotonic_now:
+                    readers.append(listener)
+                else:
+                    timeout = min(timeout, retry_at - monotonic_now)
+            readers.extend(self.clients)
+            if not readers:
+                # Windows select() requires at least one socket.
+                time.sleep(timeout)
+                continue
+
             iwtd, owtd, ewtd = select.select(
-                serversockets + [x.socket for x in self.clients.values()],
+                readers,
                 [x.socket for x in self.clients.values() if x.write_queue_size() > 0],
                 [],
-                10,
+                timeout,
             )
             for x in iwtd:
                 if x in self.clients:
                     self.clients[x].socket_readable_notification()
-                else:
-                    self._handle_server_socket(x)
+                elif not self._handle_server_socket(x):
+                    # The listener can stay readable while accept() is failing.
+                    accept_retry_at[x] = time.monotonic() + 1.0
             for x in owtd:
                 if x in self.clients:  # client may have been disconnected
                     self.clients[x].socket_writable_notification()
@@ -965,12 +981,18 @@ class Server:
                     client.check_aliveness()
                 last_aliveness_check = now
 
-    def _handle_server_socket(self, server: Socket) -> None:
+    def _handle_server_socket(self, server: Socket) -> bool:
+        """Return whether the listener can keep accepting immediately."""
         try:
             client, addr = server.accept()
+        except (BlockingIOError, InterruptedError):
+            return True
         except ConnectionAbortedError as e:
             self.print_error(f"accept() connection aborted error: {e}")
-            return
+            return True
+        except OSError as e:
+            self.print_error(f"accept() failed: {e}; pausing listener")
+            return False
 
         if self.ssl_context:
             try:
@@ -979,7 +1001,7 @@ class Server:
                 self.print_error(
                     f"SSL error for connection from {addr[0]}:{addr[1]}: {e}"
                 )
-                return
+                return True
         try:
             self.clients[client] = Client(self, client)
             self.print_info(f"Accepted connection from {addr[0]}:{addr[1]}.")
@@ -988,6 +1010,7 @@ class Server:
                 client.close()
             except Exception:
                 pass
+        return True
 
 
 _ircstring_translation = bytes.maketrans(

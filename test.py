@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 import re
 import shutil
@@ -5,19 +7,18 @@ import signal
 import socket
 import tempfile
 import time
-from nose.tools import assert_not_in, assert_true  # type:ignore
 from types import FrameType
-from typing import Dict, IO, Optional
+from typing import IO
+
+from nose.tools import assert_not_in, assert_true  # type:ignore
 
 SERVER_PORT = 16667
 
 
 class ServerFixture:
-    state_dir: Optional[str]
+    state_dir: str | None
 
-    def setUp(
-        self, persistent: bool = False, password: Optional[str] = None
-    ) -> None:
+    def setUp(self, persistent: bool = False, password: str | None = None) -> None:
         if persistent:
             self.state_dir = tempfile.mkdtemp()
         else:
@@ -37,9 +38,9 @@ class ServerFixture:
             os.execv("./miniircd", arguments)
         # Parent.
         self.child_pid = pid
-        self.connections: Dict[str, IO[str]] = {}  # nick -> fp
+        self.connections: dict[str, IO[str]] = {}  # nick -> fp
 
-    def connect(self, nick: str, password: Optional[str] = None) -> None:
+    def connect(self, nick: str, password: str | None = None) -> None:
         assert_not_in(nick, self.connections)
         s = socket.socket()
         tries_left = 100
@@ -47,7 +48,7 @@ class ServerFixture:
             try:
                 s.connect(("localhost", SERVER_PORT))
                 break
-            except socket.error:
+            except OSError:
                 tries_left -= 1
                 time.sleep(0.01)
         self.connections[nick] = s.makefile(mode="rw")
@@ -68,7 +69,7 @@ class ServerFixture:
         if self.state_dir:
             try:
                 shutil.rmtree(self.state_dir)
-            except IOError:
+            except OSError:
                 pass
 
     def tearDown(self) -> None:
@@ -81,7 +82,7 @@ class ServerFixture:
         self.connections[nick].flush()
 
     def expect(self, nick: str, regexp: str) -> None:
-        def timeout_handler(signum: int, frame: Optional[FrameType]) -> None:
+        def timeout_handler(signum: int, frame: FrameType | None) -> None:
             raise AssertionError("timeout while waiting for %r" % regexp)
 
         signal.signal(signal.SIGALRM, timeout_handler)
@@ -94,9 +95,7 @@ class ServerFixture:
 
 
 class TwoClientsTwoChannelsFixture(ServerFixture):
-    def setUp(
-        self, persistent: bool = False, password: Optional[str] = None
-    ) -> None:
+    def setUp(self, persistent: bool = False, password: str | None = None) -> None:
         super().setUp(persistent)
         try:
             self.connect("apa")
@@ -263,14 +262,10 @@ class TestBasicStuff(ServerFixture):
             nick_list_one.append(long_nick)
             self.connect(long_nick)
             self.send(long_nick, "JOIN #fisk")
-            self.expect(
-                long_nick, rf":{long_nick}!{long_nick}@127.0.0.1 JOIN #fisk"
-            )
+            self.expect(long_nick, rf":{long_nick}!{long_nick}@127.0.0.1 JOIN #fisk")
             self.expect(long_nick, rf":local\S+ 331 {long_nick} #fisk :.*")
             nicks = " ".join(nick_list_one)
-            self.expect(
-                long_nick, rf":local\S+ 353 {long_nick} = #fisk :{nicks}"
-            )
+            self.expect(long_nick, rf":local\S+ 353 {long_nick} = #fisk :{nicks}")
             self.expect(long_nick, rf":local\S+ 366 {long_nick} #fisk :.*")
 
         nick_list_two = []
@@ -281,18 +276,13 @@ class TestBasicStuff(ServerFixture):
             self.send(long_nick, "JOIN #fisk")
             self.expect(
                 long_nick,
-                r":%(nick)s!%(nick)s@127.0.0.1 JOIN #fisk"
-                % {"nick": long_nick},
+                r":%(nick)s!%(nick)s@127.0.0.1 JOIN #fisk" % {"nick": long_nick},
             )
             self.expect(long_nick, rf":local\S+ 331 {long_nick} #fisk :.*")
             nicks_one = " ".join(nick_list_one)
-            self.expect(
-                long_nick, rf":local\S+ 353 {long_nick} = #fisk :{nicks_one}"
-            )
+            self.expect(long_nick, rf":local\S+ 353 {long_nick} = #fisk :{nicks_one}")
             nicks_two = " ".join(nick_list_two)
-            self.expect(
-                long_nick, rf":local\S+ 353 {long_nick} = #fisk :{nicks_two}"
-            )
+            self.expect(long_nick, rf":local\S+ 353 {long_nick} = #fisk :{nicks_two}")
             self.expect(long_nick, rf":local\S+ 366 {long_nick} #fisk :.*")
 
     def test_join_and_request_names(self) -> None:
@@ -322,13 +312,11 @@ class TestBasicStuff(ServerFixture):
         self.expect(long_nick, r":local\S+ 331 %s #fisk :.*" % long_nick)
         self.expect(
             long_nick,
-            r":local\S+ 353 %s = #fisk :%s"
-            % (long_nick, " ".join(nick_list_one)),
+            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_one)),
         )
         self.expect(
             long_nick,
-            r":local\S+ 353 %s = #fisk :%s"
-            % (long_nick, " ".join(nick_list_two)),
+            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_two)),
         )
         self.expect(long_nick, r":local\S+ 366 %s #fisk :.*" % long_nick)
 
@@ -336,13 +324,11 @@ class TestBasicStuff(ServerFixture):
         self.send(long_nick, "NAMES #fisk")
         self.expect(
             long_nick,
-            r":local\S+ 353 %s = #fisk :%s"
-            % (long_nick, " ".join(nick_list_one)),
+            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_one)),
         )
         self.expect(
             long_nick,
-            r":local\S+ 353 %s = #fisk :%s"
-            % (long_nick, " ".join(nick_list_two)),
+            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_two)),
         )
         self.expect(long_nick, r":local\S+ 366 %s #fisk :.*" % long_nick)
 
@@ -350,13 +336,11 @@ class TestBasicStuff(ServerFixture):
         self.send(long_nick, "NAMES")
         self.expect(
             long_nick,
-            r":local\S+ 353 %s = #fisk :%s"
-            % (long_nick, " ".join(nick_list_one)),
+            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_one)),
         )
         self.expect(
             long_nick,
-            r":local\S+ 353 %s = #fisk :%s"
-            % (long_nick, " ".join(nick_list_two)),
+            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_two)),
         )
         self.expect(long_nick, r":local\S+ 366 %s #fisk :.*" % long_nick)
 
@@ -367,25 +351,19 @@ class TestBasicStuff(ServerFixture):
             r":%(nick)s!%(nick)s@127.0.0.1 JOIN #test" % {"nick": long_nick},
         )
         self.expect(long_nick, r":local\S+ 331 %s #test :.*" % long_nick)
-        self.expect(
-            long_nick, r":local\S+ 353 %s = #test :%s" % (long_nick, long_nick)
-        )
+        self.expect(long_nick, r":local\S+ 353 %s = #test :%s" % (long_nick, long_nick))
         self.expect(long_nick, r":local\S+ 366 %s #test :.*" % long_nick)
         self.send(long_nick, "NAMES #fisk,#test")
         self.expect(
             long_nick,
-            r":local\S+ 353 %s = #fisk :%s"
-            % (long_nick, " ".join(nick_list_one)),
+            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_one)),
         )
         self.expect(
             long_nick,
-            r":local\S+ 353 %s = #fisk :%s"
-            % (long_nick, " ".join(nick_list_two)),
+            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_two)),
         )
         self.expect(long_nick, r":local\S+ 366 %s #fisk :.*" % long_nick)
-        self.expect(
-            long_nick, r":local\S+ 353 %s = #test :%s" % (long_nick, long_nick)
-        )
+        self.expect(long_nick, r":local\S+ 353 %s = #test :%s" % (long_nick, long_nick))
         self.expect(long_nick, r":local\S+ 366 %s #test :.*" % long_nick)
 
     def test_ison(self) -> None:
@@ -487,9 +465,7 @@ class TestTwoChannelsStuff(TwoClientsTwoChannelsFixture):
 
 
 class TestPersistentState(ServerFixture):
-    def setUp(
-        self, persistent: bool = True, password: Optional[str] = None
-    ) -> None:
+    def setUp(self, persistent: bool = True, password: str | None = None) -> None:
         super().setUp(persistent, password)
 
     def test_persistent_channel_state(self) -> None:
@@ -527,9 +503,7 @@ class TestPersistentState(ServerFixture):
 
 
 class TestPassword(ServerFixture):
-    def setUp(
-        self, persistent: bool = False, password: Optional[str] = None
-    ) -> None:
+    def setUp(self, persistent: bool = False, password: str | None = None) -> None:
         super().setUp(persistent, password="krokodil")
 
     def test_no_password(self) -> None:

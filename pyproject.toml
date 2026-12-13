@@ -4,3 +4,6 @@ build-backend = "setuptools.build_meta"
 
 [bdist_wheel]
 universal = 1
+
+[tool.ruff]
+target-version = "py39"

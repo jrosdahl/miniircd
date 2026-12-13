@@ -19,6 +19,8 @@
 #
 # Joel Rosdahl <joel@rosdahl.net>
 
+from __future__ import annotations
+
 import logging
 import os
 import re
@@ -29,10 +31,11 @@ import sys
 import tempfile
 import time
 from argparse import ArgumentParser, Namespace
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any, Collection, Dict, List, Optional, Sequence, Set, cast
+from typing import Any, cast
 
 Socket = socket.socket
 
@@ -40,13 +43,13 @@ VERSION = "2.3"
 
 
 class Channel:
-    def __init__(self, server: "Server", name: bytes) -> None:
+    def __init__(self, server: Server, name: bytes) -> None:
         self.server = server
         self.name = name
-        self.members: Set[Client] = set()
+        self.members: set[Client] = set()
         self._topic = b""
-        self._key: Optional[bytes] = None
-        self._state_path: Optional[Path]
+        self._key: bytes | None = None
+        self._state_path: Path | None
         if self.server.state_dir:
             fs_safe_name = (
                 name.decode(errors="ignore").replace("_", "__").replace("/", "_")
@@ -56,7 +59,7 @@ class Channel:
         else:
             self._state_path = None
 
-    def add_member(self, client: "Client") -> None:
+    def add_member(self, client: Client) -> None:
         self.members.add(client)
 
     @property
@@ -69,15 +72,15 @@ class Channel:
         self._write_state()
 
     @property
-    def key(self) -> Optional[bytes]:
+    def key(self) -> bytes | None:
         return self._key
 
     @key.setter
-    def key(self, value: Optional[bytes]) -> None:
+    def key(self, value: bytes | None) -> None:
         self._key = value
         self._write_state()
 
-    def remove_client(self, client: "Client") -> None:
+    def remove_client(self, client: Client) -> None:
         self.members.discard(client)
         if not self.members:
             self.server.remove_channel(self)
@@ -85,7 +88,7 @@ class Channel:
     def _read_state(self) -> None:
         if not (self._state_path and self._state_path.exists()):
             return
-        data: Dict[str, Any] = {}
+        data: dict[str, Any] = {}
 
         exec(self._state_path.read_bytes(), {}, data)
         self._topic = data.get("topic", "")
@@ -109,11 +112,11 @@ class Client:
     )
     __valid_channelname_regexp = re.compile(rb"^[&#+!][^\x00\x07\x0a\x0d ,:]{0,50}$")
 
-    def __init__(self, server: "Server", socket: Socket) -> None:
+    def __init__(self, server: Server, socket: Socket) -> None:
         self.server = server
         self.socket = socket
         # irc_lower(Channel name) --> Channel
-        self.channels: Dict[bytes, Channel] = {}
+        self.channels: dict[bytes, Channel] = {}
         self.nickname = b""
         self.user = b""
         self.realname = b""
@@ -737,10 +740,10 @@ class Server:
         self.log_file: Path = args.log_file
         self.log_max_bytes: int = args.log_max_size * 1024 * 1024
         self.log_count: int = args.log_count
-        self.logger: Optional[logging.Logger] = None
+        self.logger: logging.Logger | None = None
         self.cloak: str = args.cloak
         self.name: bytes
-        self.ssl_context: "Optional[ssl.SSLContext]"
+        self.ssl_context: ssl.SSLContext | None
 
         if args.password_file:
             self.password = args.password_file.read_text().strip("\n")
@@ -776,9 +779,9 @@ class Server:
         server_name_limit = 63  # From the RFC.
         self.name = socket.getfqdn(self.address)[:server_name_limit].encode()
 
-        self.channels: Dict[bytes, Channel] = {}  # key: irc_lower(channelname)
-        self.clients: Dict[Socket, Client] = {}
-        self.nicknames: Dict[bytes, Client] = {}  # key: irc_lower(nickname)
+        self.channels: dict[bytes, Channel] = {}  # key: irc_lower(channelname)
+        self.clients: dict[Socket, Client] = {}
+        self.nicknames: dict[bytes, Client] = {}  # key: irc_lower(nickname)
         if self.channel_log_dir:
             self.channel_log_dir.mkdir(parents=True, exist_ok=True)
         if self.state_dir:
@@ -821,7 +824,7 @@ class Server:
             os.dup2(f.fileno(), sys.stderr.fileno())
             os.dup2(f.fileno(), sys.stdin.fileno())
 
-    def get_client(self, nickname: bytes) -> Optional[Client]:
+    def get_client(self, nickname: bytes) -> Client | None:
         return self.nicknames.get(irc_lower(nickname))
 
     def has_channel(self, name: bytes) -> bool:
@@ -864,7 +867,7 @@ class Server:
             self.logger.error(msg)
 
     def client_changed_nickname(
-        self, client: Client, oldnickname: Optional[bytes]
+        self, client: Client, oldnickname: bytes | None
     ) -> None:
         if oldnickname:
             del self.nicknames[irc_lower(oldnickname)]
@@ -939,7 +942,7 @@ class Server:
         self.logger.setLevel(log_level)
         self.logger.addHandler(fh)
 
-    def run(self, serversockets: List[Socket]) -> None:
+    def run(self, serversockets: list[Socket]) -> None:
         last_aliveness_check = time.time()
         while True:
             iwtd, owtd, ewtd = select.select(

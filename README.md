@@ -36,7 +36,7 @@ Limitations
 Requirements
 ------------
 
-Python 3.6 or newer. Get it at <https://www.python.org>.
+Python 3.9 or newer. Get it at <https://www.python.org>.
 
 
 Installation

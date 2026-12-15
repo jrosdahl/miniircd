@@ -21,6 +21,32 @@ from miniircd import Client, Server
 SERVER_PORT = 16667
 
 
+def test_input_line_limit() -> None:
+    token = b"x" * (510 - len(b"PING :"))
+    oversized_inputs = [[b"x" * 511, b"x"], [b"x" * 512 + b"\n"]]
+    for oversized in oversized_inputs:
+        server = Mock(ipv6=False, cloak="", password="", debug=False)
+        sock = Mock(spec=socket.socket)
+        sock.getpeername.return_value = ("127.0.0.1", 12345)
+        sock.fileno.return_value = 10
+        chunks = [b"PING :" + token + b"\r", b"\nPING :next\n", *oversized]
+        sock.recv.side_effect = chunks
+        client = Client(server, sock)
+
+        with patch.object(client, "_Client__handle_command") as handle_command:
+            for _ in chunks[:-1]:
+                client.socket_readable_notification()
+                sock.close.assert_not_called()
+            client.socket_readable_notification()
+
+        assert handle_command.call_args_list == [
+            call(b"PING", [token]),
+            call(b"PING", [b"next"]),
+        ]
+        sock.close.assert_called_once()
+        server.remove_client.assert_called_once_with(client, b"Input line too long")
+
+
 def test_accept_retries_after_descriptor_exhaustion() -> None:
     listener = Mock(spec=socket.socket)
     other_listener = Mock(spec=socket.socket)

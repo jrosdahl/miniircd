@@ -7,6 +7,7 @@ Unreleased:
   * Retry accepting connections after socket errors.
   * Handle high-numbered socket descriptors on Linux.
   * Documented miniircd's limitations in untrusted environments.
+  * Limit incoming IRC lines to 512 bytes, including the line ending.
 
 2.3 (2023-12-22):
 

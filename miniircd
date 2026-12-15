@@ -31,12 +31,13 @@ import sys
 import tempfile
 import time
 from argparse import ArgumentParser, Namespace
+from ast import literal_eval
 from collections.abc import Collection, Sequence
 from contextlib import suppress
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
 
 Socket = socket.socket
 
@@ -89,13 +90,30 @@ class Channel:
             self.server.remove_channel(self)
 
     def _read_state(self) -> None:
-        if not (self._state_path and self._state_path.exists()):
+        if self._state_path is None:
             return
-        data: dict[str, Any] = {}
+        try:
+            contents = self._state_path.read_text(encoding="ascii")
+        except FileNotFoundError:
+            return
 
-        exec(self._state_path.read_bytes(), {}, data)
-        self._topic = data.get("topic", "")
-        self._key = data.get("key")
+        topic_line, key_line = contents.splitlines()
+        if not (topic_line.startswith("topic = ") and key_line.startswith("key = ")):
+            raise ValueError("Expected a topic and key in the channel state file")
+        topic = literal_eval(topic_line.removeprefix("topic = "))
+        key = literal_eval(key_line.removeprefix("key = "))
+        # Older versions wrote Python 2 byte strings without a b prefix.
+        if isinstance(topic, str):
+            topic = topic.encode("latin-1")
+        if isinstance(key, str):
+            key = key.encode("latin-1")
+        if not isinstance(topic, bytes) or (
+            key is not None and not isinstance(key, bytes)
+        ):
+            raise ValueError("Invalid topic or key in the channel state file")
+
+        self._topic = topic
+        self._key = key
 
     def _write_state(self) -> None:
         if not self._state_path:
@@ -273,7 +291,13 @@ class Client:
             if not valid_channel_re.match(channelname):
                 self.reply_403(channelname)
                 continue
-            channel = server.get_channel(channelname)
+            try:
+                channel = server.get_channel(channelname)
+            except (OSError, SyntaxError, ValueError, TypeError, RecursionError) as e:
+                with suppress(OSError, UnicodeEncodeError):
+                    server.print_error(f"Could not read state for {channelname!r}: {e}")
+                self.reply_403(channelname)
+                continue
             if channel.key is not None and (len(keys) <= i or channel.key != keys[i]):
                 self.reply(
                     b"475 %s %s :Cannot join channel (+k) - bad key"

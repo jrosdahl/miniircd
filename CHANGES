@@ -11,6 +11,7 @@ Unreleased:
   * Limit each client's output queue to 64 KiB.
   * Stop processing buffered commands after QUIT.
   * Keep the server running when channel log writes fail.
+  * Keep the server running when channel state cannot be loaded.
 
 2.3 (2023-12-22):
 

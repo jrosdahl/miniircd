@@ -692,6 +692,27 @@ class TestPersistentState(ServerFixture):
     def setup_method(self) -> None:
         self.start_server(persistent=True)
 
+    def test_bad_channel_state_leaves_channel_unavailable(self) -> None:
+        assert self.state_dir is not None
+        state_dir = Path(self.state_dir)
+        damaged_state = state_dir / "#damaged"
+        damaged_state.write_text("topic = b'Incomplete'\n", encoding="ascii")
+        (state_dir / "#unreadable").mkdir()
+        self.connect("apa")
+
+        self.send("apa", "JOIN #damaged,#unreadable")
+        self.expect("apa", r":local\S+ 403 apa #damaged :.*")
+        self.expect("apa", r":local\S+ 403 apa #unreadable :.*")
+
+        damaged_state.write_text(
+            "topic = 'Legacy topic'\nkey = 'secret'\n", encoding="ascii"
+        )
+        self.send("apa", "JOIN #damaged")
+        self.expect("apa", r":local\S+ 475 apa #damaged :.*")
+        self.send("apa", "JOIN #damaged secret")
+        self.expect("apa", r":apa!apa@127.0.0.1 JOIN #damaged")
+        self.expect("apa", r":local\S+ 332 apa #damaged :Legacy topic")
+
     def test_persistent_channel_state(self) -> None:
         self.connect("apa")
 

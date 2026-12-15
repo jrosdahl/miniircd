@@ -41,6 +41,7 @@ Socket = socket.socket
 
 VERSION = "2.3"
 MAX_INPUT_LINE_BYTES = 512
+MAX_OUTPUT_QUEUE_BYTES = 64 * 1024
 
 
 class Channel:
@@ -661,7 +662,10 @@ class Client:
         self.server.remove_client(self, quitmsg.encode())
 
     def message(self, msg: bytes) -> None:
-        self.__writebuffer += msg + b"\r\n"
+        if self.write_queue_size() + len(msg) + 2 > MAX_OUTPUT_QUEUE_BYTES:
+            self.server.write_queue_overflows.add(self.socket)
+        else:
+            self.__writebuffer += msg + b"\r\n"
 
     def reply(self, msg: bytes) -> None:
         self.message(b":%s %s" % (self.server.name, msg))
@@ -788,6 +792,7 @@ class Server:
 
         self.channels: dict[bytes, Channel] = {}  # key: irc_lower(channelname)
         self.clients: dict[Socket, Client] = {}
+        self.write_queue_overflows: set[Socket] = set()
         self.nicknames: dict[bytes, Client] = {}  # key: irc_lower(nickname)
         if self.channel_log_dir:
             self.channel_log_dir.mkdir(parents=True, exist_ok=True)
@@ -958,6 +963,12 @@ class Server:
         accept_retry_at = dict.fromkeys(serversockets, time.monotonic())
         last_aliveness_check = time.time()
         while True:
+            # Disconnect outside command handlers, which may be iterating clients.
+            while self.write_queue_overflows:
+                sock = self.write_queue_overflows.pop()
+                if sock in self.clients:
+                    self.clients[sock].disconnect("Output queue limit exceeded")
+
             monotonic_now = time.monotonic()
             listeners = []
             timeout = 10.0
@@ -992,7 +1003,11 @@ class Server:
                     accept_retry_at[x] = time.monotonic() + 1.0
             for key, events in ready:
                 x = cast(Socket, key.fileobj)
-                if events & selectors.EVENT_WRITE and x in self.clients:
+                if (
+                    events & selectors.EVENT_WRITE
+                    and x in self.clients
+                    and x not in self.write_queue_overflows
+                ):
                     self.clients[x].socket_writable_notification()
             now = time.time()
             if last_aliveness_check + 10 < now:

@@ -47,6 +47,50 @@ def test_input_line_limit() -> None:
         server.remove_client.assert_called_once_with(client, b"Input line too long")
 
 
+def test_output_queue_limit_disconnects_only_overflowing_client() -> None:
+    sock = Mock(spec=socket.socket)
+    sock.getpeername.return_value = ("127.0.0.1", 12345)
+    other_socket = Mock(spec=socket.socket)
+    other_client = Mock(spec=Client)
+    other_client.write_queue_size.return_value = 1
+
+    server = Server.__new__(Server)
+    server.ipv6 = server.verbose = False
+    server.cloak = server.password = ""
+    server.logger = None
+    server.nicknames = {}
+    server.write_queue_overflows = set()
+    client = Client(server, sock)
+    server.clients = {sock: client, other_socket: other_client}
+
+    def handle_read() -> None:
+        client.message(b"x")
+        assert client.write_queue_size() == 8
+        sock.close.assert_not_called()
+
+    other_client.socket_readable_notification.side_effect = handle_read
+    read = selectors.EVENT_READ
+    write = selectors.EVENT_WRITE
+    ready = [(Mock(fileobj=other_socket), read | write), (Mock(fileobj=sock), write)]
+    with (
+        patch("miniircd.MAX_OUTPUT_QUEUE_BYTES", 8),
+        patch("miniircd.selectors.PollSelector", create=True) as selector_type,
+    ):
+        client.message(b"abcdef")
+        assert client.write_queue_size() == 8
+        assert not server.write_queue_overflows
+        selector = selector_type.return_value.__enter__.return_value
+        selector.select.side_effect = [ready, KeyboardInterrupt]
+        with pytest.raises(KeyboardInterrupt):
+            server.run([])
+
+    sock.send.assert_not_called()
+    sock.close.assert_called_once()
+    other_client.socket_writable_notification.assert_called_once()
+    assert server.clients == {other_socket: other_client}
+    assert not server.write_queue_overflows
+
+
 def test_accept_retries_after_descriptor_exhaustion() -> None:
     listener = Mock(spec=socket.socket)
     other_listener = Mock(spec=socket.socket)
@@ -62,6 +106,7 @@ def test_accept_retries_after_descriptor_exhaustion() -> None:
 
     server = Server.__new__(Server)
     server.clients = {existing_socket: existing_client}
+    server.write_queue_overflows = set()
     server.ssl_context = None
     read = selectors.EVENT_READ
     read_write = read | selectors.EVENT_WRITE
@@ -124,6 +169,7 @@ def test_reads_socket_with_high_file_descriptor() -> None:
             client.write_queue_size.return_value = 0
             client.socket_readable_notification.side_effect = KeyboardInterrupt
             server.clients = {high_reader: client}
+            server.write_queue_overflows = set()
 
             writer.sendall(b"x")
             with pytest.raises(KeyboardInterrupt):

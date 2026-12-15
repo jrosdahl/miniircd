@@ -10,6 +10,7 @@ Unreleased:
   * Limit incoming IRC lines to 512 bytes, including the line ending.
   * Limit each client's output queue to 64 KiB.
   * Stop processing buffered commands after QUIT.
+  * Keep the server running when channel log writes fail.
 
 2.3 (2023-12-22):
 

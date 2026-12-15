@@ -10,15 +10,52 @@ import socket
 import sys
 import tempfile
 import time
+from pathlib import Path
 from types import FrameType
 from typing import IO
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, call, mock_open, patch
 
 import pytest
 
-from miniircd import Client, Server
+from miniircd import Channel, Client, Server
 
 SERVER_PORT = 16667
+
+
+def test_disconnect_cleans_up_after_channel_log_failure() -> None:
+    sock = Mock(spec=socket.socket)
+    sock.getpeername.return_value = ("127.0.0.1", 12345)
+    server = Server.__new__(Server)
+    server.ipv6 = server.verbose = False
+    server.cloak = server.password = ""
+    server.logger = None
+
+    with tempfile.TemporaryDirectory() as directory:
+        server.state_dir = server.channel_log_dir = Path(directory)
+        client = Client(server, sock)
+        client.nickname = b"alice"
+        channel = Channel(server, b"#chat")
+        channel.add_member(client)
+        client.channels = {channel.name: channel}
+        server.channels = {channel.name: channel}
+        server.clients = {sock: client}
+        server.nicknames = {client.nickname: client}
+
+        log_open = mock_open()
+        disk_full = OSError(errno.ENOSPC, "No space left on device")
+        log_open.return_value.__exit__.side_effect = disk_full
+        with (
+            patch.object(Path, "open", log_open),
+            patch.object(server, "print_error", side_effect=disk_full) as print_error,
+        ):
+            client.disconnect("Client quit")
+
+    print_error.assert_called_once()
+    sock.close.assert_called_once()
+    assert not channel.members
+    assert not server.channels
+    assert not server.clients
+    assert not server.nicknames
 
 
 def test_quit_stops_processing_buffered_commands() -> None:

@@ -32,6 +32,7 @@ import tempfile
 import time
 from argparse import ArgumentParser, Namespace
 from collections.abc import Collection, Sequence
+from contextlib import suppress
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -704,8 +705,12 @@ class Client:
             self.nickname.decode(errors="replace"),
             message.decode(errors="replace"),
         )
-        with logfile.open("a") as fp:
-            fp.write(logmsg)
+        try:
+            with logfile.open("a") as fp:
+                fp.write(logmsg)
+        except (OSError, UnicodeEncodeError) as e:
+            with suppress(OSError, UnicodeEncodeError):
+                self.server.print_error(f"Could not write channel log {logfile}: {e}")
 
     def message_related(self, msg: bytes, include_self: bool = False) -> None:
         clients = set()

@@ -6,6 +6,10 @@ miniircd is a small and limited IRC server written in Python. Despite its size,
 it is a functional alternative to a full-blown ircd for private or internal
 use. Installation is simple; no configuration is required.
 
+miniircd is designed primarily for trusted environments. It does not aim to
+withstand deliberate denial-of-service attacks or other attempts to disrupt
+service.
+
 ## Features
 
 * Knows about the basic IRC protocol and commands.

@@ -6,6 +6,7 @@ Unreleased:
   * Allow backslashes in nicknames.
   * Retry accepting connections after socket errors.
   * Handle high-numbered socket descriptors on Linux.
+  * Documented miniircd's limitations in untrusted environments.
 
 2.3 (2023-12-22):
 

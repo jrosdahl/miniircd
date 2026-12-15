@@ -187,7 +187,9 @@ class Client:
                 if len(y) == 2:
                     arguments.append(y[1])
             self.__handle_command(command, arguments)
-        if too_long and self.socket.fileno() >= 0:
+            if self.socket.fileno() < 0:
+                return
+        if too_long:
             self.disconnect("Input line too long")
 
     def __handle_cap_command(self, arguments: Sequence[bytes]) -> None:

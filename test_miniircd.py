@@ -21,6 +21,25 @@ from miniircd import Client, Server
 SERVER_PORT = 16667
 
 
+def test_quit_stops_processing_buffered_commands() -> None:
+    server = Mock(ipv6=False, cloak="", password="", debug=False)
+    sock = Mock(spec=socket.socket)
+    sock.getpeername.return_value = ("127.0.0.1", 12345)
+    sock.recv.return_value = b"QUIT\r\nUSER alice * * :Alice\r\n"
+    sock.fileno.return_value = 10
+
+    def close() -> None:
+        sock.fileno.return_value = -1
+
+    sock.close.side_effect = close
+    client = Client(server, sock)
+    client.socket_readable_notification()
+
+    sock.close.assert_called_once()
+    server.remove_client.assert_called_once_with(client, b"Client quit")
+    assert client.user == b""
+
+
 def test_input_line_limit() -> None:
     token = b"x" * (510 - len(b"PING :"))
     oversized_inputs = [[b"x" * 511, b"x"], [b"x" * 512 + b"\n"]]

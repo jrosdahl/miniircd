@@ -10,15 +10,18 @@ import time
 from types import FrameType
 from typing import IO
 
-from nose.tools import assert_not_in, assert_true  # type:ignore
-
 SERVER_PORT = 16667
 
 
 class ServerFixture:
     state_dir: str | None
 
-    def setUp(self, persistent: bool = False, password: str | None = None) -> None:
+    def setup_method(self) -> None:
+        self.start_server()
+
+    def start_server(
+        self, persistent: bool = False, password: str | None = None
+    ) -> None:
         if persistent:
             self.state_dir = tempfile.mkdtemp()
         else:
@@ -41,7 +44,7 @@ class ServerFixture:
         self.connections: dict[str, IO[str]] = {}  # nick -> fp
 
     def connect(self, nick: str, password: str | None = None) -> None:
-        assert_not_in(nick, self.connections)
+        assert nick not in self.connections
         s = socket.socket()
         tries_left = 100
         while tries_left > 0:
@@ -72,7 +75,7 @@ class ServerFixture:
             except OSError:
                 pass
 
-    def tearDown(self) -> None:
+    def teardown_method(self) -> None:
         self.shutDown()
         for x in self.connections.values():
             x.close()
@@ -91,12 +94,12 @@ class ServerFixture:
         signal.alarm(0)  # Cancel the alarm
         regexp = f"^{regexp}$".replace(r"local\S+", socket.getfqdn())
         m = re.match(regexp, line)
-        assert_true(m, f"Regexp {regexp!r} didn't match {line!r}")
+        assert m is not None, f"Regexp {regexp!r} didn't match {line!r}"
 
 
 class TwoClientsTwoChannelsFixture(ServerFixture):
-    def setUp(self, persistent: bool = False, password: str | None = None) -> None:
-        super().setUp(persistent)
+    def setup_method(self) -> None:
+        super().setup_method()
         try:
             self.connect("apa")
             self.send("apa", "JOIN #fisk,#brugd")
@@ -123,7 +126,7 @@ class TwoClientsTwoChannelsFixture(ServerFixture):
             self.expect("apa", r":lemur!lemur@127.0.0.1 JOIN #fisk")
             self.expect("apa", r":lemur!lemur@127.0.0.1 JOIN #brugd")
         except Exception:
-            self.shutDown()
+            self.teardown_method()
             raise
 
 
@@ -465,8 +468,8 @@ class TestTwoChannelsStuff(TwoClientsTwoChannelsFixture):
 
 
 class TestPersistentState(ServerFixture):
-    def setUp(self, persistent: bool = True, password: str | None = None) -> None:
-        super().setUp(persistent, password)
+    def setup_method(self) -> None:
+        self.start_server(persistent=True)
 
     def test_persistent_channel_state(self) -> None:
         self.connect("apa")
@@ -503,8 +506,8 @@ class TestPersistentState(ServerFixture):
 
 
 class TestPassword(ServerFixture):
-    def setUp(self, persistent: bool = False, password: str | None = None) -> None:
-        super().setUp(persistent, password="krokodil")
+    def setup_method(self) -> None:
+        self.start_server(password="krokodil")
 
     def test_no_password(self) -> None:
         try:

@@ -2,9 +2,9 @@
 
 set -euo pipefail
 
-files=(miniircd test.py)
+files=(miniircd test_miniircd.py)
 
-mypy --strict --disallow-incomplete-defs --disallow-untyped-calls --disallow-untyped-decorators --disallow-untyped-defs "${files[@]}"
+mypy --python-executable "$(command -v python3)" --strict --disallow-incomplete-defs --disallow-untyped-calls --disallow-untyped-decorators --disallow-untyped-defs "${files[@]}"
 ruff check "${files[@]}"
 ruff format --check "${files[@]}"
-nosetests3 test.py
+pytest

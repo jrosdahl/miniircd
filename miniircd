@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-# Copyright (C) 2003-2024 Joel Rosdahl
+# Copyright (C) 2003-2026 Joel Rosdahl
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -32,7 +32,7 @@ from argparse import ArgumentParser, Namespace
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any, Collection, Dict, List, Optional, Sequence, Set
+from typing import Any, Collection, Dict, List, Optional, Sequence, Set, cast
 
 Socket = socket.socket
 
@@ -75,7 +75,7 @@ class Channel:
         return self._key
 
     @key.setter
-    def key(self, value: bytes) -> None:
+    def key(self, value: Optional[bytes]) -> None:
         self._key = value
         self._write_state()
 
@@ -829,9 +829,10 @@ class Server:
         # else: might exist in the chroot jail, so just continue
 
         if args.listen and self.ipv6:
-            self.address = socket.getaddrinfo(
+            address_info = socket.getaddrinfo(
                 args.listen, None, proto=socket.IPPROTO_TCP
-            )[0][4][0]
+            )[0]
+            self.address = cast(str, address_info[4][0])
         elif args.listen:
             self.address = socket.gethostbyname(args.listen)
         else:

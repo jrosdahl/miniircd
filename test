@@ -1,7 +1,10 @@
-#!/bin/sh
+#!/bin/bash
 
-set -e
+set -euo pipefail
 
-mypy --strict --disallow-incomplete-defs --disallow-untyped-calls --disallow-untyped-decorators --disallow-untyped-defs miniircd test.py
-flake8 --max-line-length 88 miniircd test.py
+files=(miniircd test.py)
+
+mypy --strict --disallow-incomplete-defs --disallow-untyped-calls --disallow-untyped-decorators --disallow-untyped-defs "${files[@]}"
+ruff check "${files[@]}"
+ruff format --check "${files[@]}"
 nosetests3 test.py

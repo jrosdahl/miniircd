@@ -120,10 +120,7 @@ class Channel:
                 if path is not None:
                     with suppress(OSError):
                         path.unlink()
-                with suppress(OSError, UnicodeEncodeError):
-                    self.server.print_error(
-                        f"Could not write state for {self.name!r}: {e}"
-                    )
+                self.server.print_error(f"Could not write state for {self.name!r}: {e}")
                 return False
         self._topic = topic
         self._key = key
@@ -299,8 +296,7 @@ class Client:
             try:
                 channel = server.get_channel(channelname)
             except (OSError, SyntaxError, ValueError, TypeError, RecursionError) as e:
-                with suppress(OSError, UnicodeEncodeError):
-                    server.print_error(f"Could not read state for {channelname!r}: {e}")
+                server.print_error(f"Could not read state for {channelname!r}: {e}")
                 self.reply_403(channelname)
                 continue
             if channel.key is not None and (len(keys) <= i or channel.key != keys[i]):
@@ -741,8 +737,7 @@ class Client:
             with logfile.open("a") as fp:
                 fp.write(logmsg)
         except (OSError, UnicodeEncodeError) as e:
-            with suppress(OSError, UnicodeEncodeError):
-                self.server.print_error(f"Could not write channel log {logfile}: {e}")
+            self.server.print_error(f"Could not write channel log {logfile}: {e}")
 
     def message_related(self, msg: bytes, include_self: bool = False) -> None:
         clients = set()
@@ -913,9 +908,11 @@ class Server:
                 self.logger.debug(msg)
 
     def print_error(self, msg: str) -> None:
-        sys.stderr.write(f"{msg}\n")
+        with suppress(OSError, UnicodeEncodeError):
+            sys.stderr.write(f"{msg}\n")
         if self.logger:
-            self.logger.error(msg)
+            with suppress(OSError, UnicodeEncodeError):
+                self.logger.error(msg)
 
     def client_changed_nickname(
         self, client: Client, oldnickname: bytes | None

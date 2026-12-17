@@ -72,7 +72,8 @@ def test_disconnect_cleans_up_after_channel_log_failure() -> None:
     server = Server.__new__(Server)
     server.ipv6 = server.verbose = False
     server.cloak = server.password = ""
-    server.logger = None
+    logger = Mock()
+    server.logger = logger
 
     with tempfile.TemporaryDirectory() as directory:
         server.state_dir = server.channel_log_dir = Path(directory)
@@ -88,13 +89,16 @@ def test_disconnect_cleans_up_after_channel_log_failure() -> None:
         log_open = mock_open()
         disk_full = OSError(errno.ENOSPC, "No space left on device")
         log_open.return_value.__exit__.side_effect = disk_full
+        logger.error.side_effect = disk_full
         with (
             patch.object(Path, "open", log_open),
-            patch.object(server, "print_error", side_effect=disk_full) as print_error,
+            patch("miniircd.sys.stderr") as stderr,
         ):
+            stderr.write.side_effect = BrokenPipeError
             client.disconnect("Client quit")
 
-    print_error.assert_called_once()
+    stderr.write.assert_called_once()
+    logger.error.assert_called_once()
     sock.close.assert_called_once()
     assert not channel.members
     assert not server.channels

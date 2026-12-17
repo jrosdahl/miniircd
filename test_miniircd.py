@@ -22,6 +22,50 @@ from miniircd import Channel, Client, Server
 SERVER_PORT = 16667
 
 
+def test_failed_channel_state_save_keeps_topic_and_key() -> None:
+    sock = Mock(spec=socket.socket)
+    sock.getpeername.return_value = ("127.0.0.1", 12345)
+    sock.fileno.return_value = 10
+    sock.send.side_effect = len
+    sock.recv.side_effect = [
+        b"NICK alice\r\nUSER alice * * :Alice\r\n",
+        b"TOPIC #chat :new\r\nMODE #chat +k new\r\nMODE #chat -k\r\n"
+        b"TOPIC #chat\r\nMODE #chat\r\n",
+    ]
+
+    with tempfile.TemporaryDirectory() as directory:
+        state_dir = Path(directory)
+        server = Mock(ipv6=False, cloak="", password="", debug=False, clients={})
+        server.name = b"localhost"
+        server.state_dir = state_dir
+        server.get_client.return_value = None
+        server.get_motd_lines.return_value = []
+        server.channel_log_dir = None
+        client = Client(server, sock)
+        channel = Channel(server, b"#chat")
+        assert channel.set_state(b"old topic", b"old-key")
+        channel.add_member(client)
+        client.channels[channel.name] = channel
+        server.get_channel.return_value = channel
+        state_file = state_dir / "#chat"
+        saved = state_file.read_bytes()
+
+        client.socket_readable_notification()
+        client.socket_writable_notification()
+        disk_full = OSError(errno.ENOSPC, "Disk full")
+        with patch.object(Path, "replace", side_effect=disk_full):
+            client.socket_readable_notification()
+        client.socket_writable_notification()
+
+        assert state_file.read_bytes() == saved
+        assert list(state_dir.iterdir()) == [state_file]
+        assert sock.send.call_args.args[0].splitlines() == [
+            b":localhost 332 alice #chat :old topic",
+            b":localhost 324 alice #chat +k old-key",
+        ]
+        assert server.print_error.call_count == 3
+
+
 def test_disconnect_cleans_up_after_channel_log_failure() -> None:
     sock = Mock(spec=socket.socket)
     sock.getpeername.return_value = ("127.0.0.1", 12345)

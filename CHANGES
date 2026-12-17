@@ -12,6 +12,7 @@ Unreleased:
   * Stop processing buffered commands after QUIT.
   * Keep the server running when channel log writes fail.
   * Keep the server running when channel state cannot be loaded.
+  * Keep the previous topic and key when saving channel state fails.
 
 2.3 (2023-12-22):
 

@@ -70,19 +70,9 @@ class Channel:
     def topic(self) -> bytes:
         return self._topic
 
-    @topic.setter
-    def topic(self, value: bytes) -> None:
-        self._topic = value
-        self._write_state()
-
     @property
     def key(self) -> bytes | None:
         return self._key
-
-    @key.setter
-    def key(self, value: bytes | None) -> None:
-        self._key = value
-        self._write_state()
 
     def remove_client(self, client: Client) -> None:
         self.members.discard(client)
@@ -115,14 +105,29 @@ class Channel:
         self._topic = topic
         self._key = key
 
-    def _write_state(self) -> None:
-        if not self._state_path:
-            return
-        fd, path = tempfile.mkstemp(dir=self._state_path.parent)
-        with os.fdopen(fd, "w") as f:
-            f.write("topic = %r\n" % self.topic)
-            f.write("key = %r\n" % self.key)
-        Path(path).replace(self._state_path)
+    def set_state(self, topic: bytes, key: bytes | None) -> bool:
+        if self._state_path is not None:
+            path = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="w", dir=self._state_path.parent, delete=False
+                ) as f:
+                    path = Path(f.name)
+                    f.write("topic = %r\n" % topic)
+                    f.write("key = %r\n" % key)
+                path.replace(self._state_path)
+            except OSError as e:
+                if path is not None:
+                    with suppress(OSError):
+                        path.unlink()
+                with suppress(OSError, UnicodeEncodeError):
+                    self.server.print_error(
+                        f"Could not write state for {self.name!r}: {e}"
+                    )
+                return False
+        self._topic = topic
+        self._key = key
+        return True
 
 
 class Client:
@@ -404,7 +409,8 @@ class Client:
                         return
                     key = arguments[2]
                     if irc_lower(channel.name) in self.channels:
-                        channel.key = key
+                        if not channel.set_state(channel.topic, key):
+                            return
                         self.message_channel(
                             channel, b"MODE", b"%s +k %s" % (channel.name, key), True
                         )
@@ -415,7 +421,8 @@ class Client:
                         self.reply(b"442 %s :You're not on that channel" % targetname)
                 elif flag == b"-k":
                     if irc_lower(channel.name) in self.channels:
-                        channel.key = None
+                        if not channel.set_state(channel.topic, None):
+                            return
                         self.message_channel(
                             channel, b"MODE", b"%s -k" % channel.name, True
                         )
@@ -535,7 +542,8 @@ class Client:
             if channel:
                 if len(arguments) > 1:
                     newtopic = arguments[1]
-                    channel.topic = newtopic
+                    if not channel.set_state(newtopic, channel.key):
+                        return
                     self.message_channel(
                         channel, b"TOPIC", b"%s :%s" % (channelname, newtopic), True
                     )

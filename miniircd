@@ -34,7 +34,7 @@ from argparse import ArgumentParser, Namespace
 from ast import literal_eval
 from collections.abc import Collection, Sequence
 from contextlib import suppress
-from datetime import datetime
+from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import cast
@@ -720,7 +720,7 @@ class Client:
         if not self.server.channel_log_dir:
             return
         format_string = "[{}] * {} {}\n" if meta else "[{}] <{}> {}\n"
-        timestamp = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
+        timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
         channel_name = irc_lower(channel.name).decode(errors="ignore")
         logname = channel_name.replace("_", "__").replace("/", "_")
         logfile = self.server.channel_log_dir / f"{logname}.log"

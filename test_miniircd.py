@@ -22,6 +22,32 @@ from miniircd import Channel, Client, Server
 SERVER_PORT = 16667
 
 
+@pytest.mark.parametrize(
+    "legacy_name, distinct_name, filename",
+    [
+        (b"#room_name", b"#room//name", "#room__name.state"),
+        (b"#room_/name", b"#room/_name", "#room___name.state"),
+        (b"#room", b"#room\xff", "#room.state"),
+    ],
+)
+def test_distinct_channel_names_keep_separate_state(
+    legacy_name: bytes, distinct_name: bytes, filename: str
+) -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        state_dir = Path(directory)
+        server = Mock(state_dir=state_dir)
+        (state_dir / filename).write_bytes(
+            b"# miniircd channel state v1\ntopic = b'Old topic'\nkey = b'old-key'\n"
+        )
+
+        assert Channel(server, legacy_name).key == b"old-key"
+        distinct_channel = Channel(server, distinct_name)
+        assert distinct_channel.key is None
+        assert distinct_channel.set_state(b"Other topic", b"other-key")
+        assert Channel(server, legacy_name).key == b"old-key"
+        assert Channel(server, distinct_name).key == b"other-key"
+
+
 def test_upgrade_only_migrates_legacy_channel_state() -> None:
     with tempfile.TemporaryDirectory() as directory:
         state_dir = Path(directory)

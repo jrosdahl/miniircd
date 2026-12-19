@@ -54,8 +54,15 @@ def _legacy_channel_name(name: bytes) -> str:
     return name.decode(errors="ignore").replace("_", "__").replace("/", "_")
 
 
-def _state_filename(legacy_name: str) -> str:
-    name = quote_from_bytes(irc_lower(legacy_name.encode()), safe="!#&+{}~")
+def _encoded_channel_name(name: bytes) -> str:
+    return quote_from_bytes(irc_lower(name), safe="!#&+{}~")
+
+
+def _state_filename(channel_name: bytes) -> str:
+    name = _encoded_channel_name(channel_name).replace("_", "__")
+    # A run of underscores represents doubled underscores followed by at
+    # most one slash. Keep other slashes escaped so the spelling is reversible.
+    name = re.sub(r"%2F(?!%2F|_)", "_", name)
     return f"{name}.state"
 
 
@@ -82,7 +89,7 @@ class Channel:
         self._key: bytes | None = None
         self._state_path: Path | None
         if self.server.state_dir:
-            filename = _state_filename(_legacy_channel_name(name))
+            filename = _state_filename(name)
             self._state_path = self.server.state_dir / filename
             self._read_state()
         else:
@@ -971,7 +978,8 @@ class Server:
                 continue
             content = source.read_bytes()
             if content.startswith(b"topic ="):
-                destination = self.state_dir / _state_filename(name)
+                filename = f"{_encoded_channel_name(name.encode())}.state"
+                destination = self.state_dir / filename
                 if not destination.exists():
                     _write_file_atomically(destination, STATE_HEADER + content)
                 source.unlink()

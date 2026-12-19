@@ -75,16 +75,18 @@ filesystem, running with the privileges of the specified user (ideally
 unprivileged) instead of the user who launched miniircd.
 
 To create a new chroot jail for miniircd, edit the Makefile and change JAILDIR
-and JAILUSER to suit your needs, then run ``make jail`` as root. If you have a
-motd file or an SSL PEM file, you'll need to put them in the jail as well:
+and JAILUSER to suit your needs, then run ``make jail`` as root. The example
+below keeps the MOTD and SSL PEM files in the jail.
 
     cp miniircd.pem motd.txt /var/jail/miniircd
 
-Remember to specify the paths for `--state-dir`, `--channel-log-dir`, `--motd`
-and `--ssl-pem-file` from within the jail, e.g.:
+Specify `--state-dir`, `--channel-log-dir` and `--motd` as paths inside the jail.
+miniircd loads the PEM file before entering the jail, so specify
+`--ssl-pem-file` as an absolute path on the host.
 
     miniircd --state-dir=/ --channel-log-dir=/ --motd=/motd.txt \
-        --setuid=nobody --ssl-pem-file=/miniircd.pem --chroot=/var/jail/miniircd
+        --setuid=nobody --ssl-pem-file=/var/jail/miniircd/miniircd.pem \
+        --chroot=/var/jail/miniircd
 
 Make sure your jail is writable by whatever user/group you are running the
 server as. Also, keep your jail clean. Ideally it should only contain the files
@@ -101,7 +103,7 @@ should look something like this:
     -rw------- 1 nobody nobody   26 Jun 10 16:20 #channel.state
     -rw-r--r-- 1 nobody nobody    0 Jun 10 16:20 .miniircd-state-v1
     drwxr-xr-x 2 root   root   4096 Jun 10 16:19 dev
-    -rw-r----- 1 rezrov nobody 5187 Jun  9 22:25 ircd.pem
+    -rw-r----- 1 rezrov nobody 5187 Jun  9 22:25 miniircd.pem
     -rw-r--r-- 1 rezrov nobody   17 Jun  9 22:26 motd.txt
 
     ./dev:

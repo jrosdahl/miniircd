@@ -822,13 +822,6 @@ class Server:
         else:
             self.ssl_context = None
 
-        # Find key/cert files after daemonization if path is relative:
-        if args.ssl_cert_file and args.ssl_cert_file.exists():
-            args.ssl_cert_file = args.ssl_cert_file.resolve()
-        if args.ssl_key_file and args.ssl_key_file.exists():
-            args.ssl_key_file = args.ssl_key_file.resolve()
-        # else: might exist in the chroot jail, so just continue
-
         if args.listen and self.ipv6:
             address_info = socket.getaddrinfo(
                 args.listen, None, proto=socket.IPPROTO_TCP

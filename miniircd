@@ -32,13 +32,15 @@ import tempfile
 import time
 from argparse import ArgumentParser, Namespace
 from ast import literal_eval
-from collections.abc import Collection, Sequence
 from contextlib import suppress
 from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from urllib.parse import quote_from_bytes
+
+if TYPE_CHECKING:
+    from collections.abc import Collection, Sequence
 
 Socket = socket.socket
 
@@ -294,7 +296,9 @@ class Client:
             self.send_motd()
             self.__handle_command = self.__command_handler
 
-    def __send_names(self, arguments: Sequence[bytes], for_join: bool = False) -> None:
+    def __send_names(
+        self, arguments: Sequence[bytes], *, for_join: bool = False
+    ) -> None:
         server = self.server
         valid_channel_re = self.__valid_channelname_regexp
         if len(arguments) > 0:
@@ -324,7 +328,7 @@ class Client:
             if for_join:
                 channel.add_member(self)
                 self.channels[irc_lower(channelname)] = channel
-                self.message_channel(channel, b"JOIN", channelname, True)
+                self.message_channel(channel, b"JOIN", channelname, include_self=True)
                 self.channel_log(channel, b"joined", meta=True)
                 if channel.topic:
                     self.reply(
@@ -369,10 +373,10 @@ class Client:
                 self.reply_461(b"JOIN")
                 return
             if arguments[0] == b"0":
-                for channelname, channel in self.channels.items():
-                    self.message_channel(channel, b"PART", channelname, True)
+                for name, channel in self.channels.items():
+                    self.message_channel(channel, b"PART", name, include_self=True)
                     self.channel_log(channel, b"left", meta=True)
-                    server.remove_member_from_channel(self, channelname)
+                    server.remove_member_from_channel(self, name)
                 self.channels = {}
                 return
             self.__send_names(arguments, for_join=True)
@@ -422,9 +426,8 @@ class Client:
                     if irc_lower(channel.name) in self.channels:
                         if not channel.set_state(channel.topic, key):
                             return
-                        self.message_channel(
-                            channel, b"MODE", b"%s +k %s" % (channel.name, key), True
-                        )
+                        msg = b"%s +k %s" % (channel.name, key)
+                        self.message_channel(channel, b"MODE", msg, include_self=True)
                         self.channel_log(
                             channel, b"set channel key to %s" % key, meta=True
                         )
@@ -434,9 +437,8 @@ class Client:
                     if irc_lower(channel.name) in self.channels:
                         if not channel.set_state(channel.topic, None):
                             return
-                        self.message_channel(
-                            channel, b"MODE", b"%s -k" % channel.name, True
-                        )
+                        msg = b"%s -k" % channel.name
+                        self.message_channel(channel, b"MODE", msg, include_self=True)
                         self.channel_log(channel, b"removed channel key", meta=True)
                     else:
                         self.reply(b"442 %s :You're not on that channel" % targetname)
@@ -473,14 +475,11 @@ class Client:
             else:
                 for x in self.channels.values():
                     self.channel_log(x, b"changed nickname to %s" % newnick, meta=True)
-                oldnickname = self.nickname
+                oldnick = self.nickname
                 self.nickname = newnick
-                server.client_changed_nickname(self, oldnickname)
-                self.message_related(
-                    b":%s!%s@%s NICK %s"
-                    % (oldnickname, self.user, self.host, self.nickname),
-                    True,
-                )
+                server.client_changed_nickname(self, oldnick)
+                msg = b":%s!%s@%s NICK %s" % (oldnick, self.user, self.host, newnick)
+                self.message_related(msg, include_self=True)
 
         def notice_and_privmsg_handler() -> None:
             if len(arguments) == 0:
@@ -524,9 +523,8 @@ class Client:
                     )
                 else:
                     channel = self.channels[irc_lower(channelname)]
-                    self.message_channel(
-                        channel, b"PART", b"%s :%s" % (channelname, partmsg), True
-                    )
+                    msg = b"%s :%s" % (channelname, partmsg)
+                    self.message_channel(channel, b"PART", msg, include_self=True)
                     self.channel_log(channel, b"left (%s)" % partmsg, meta=True)
                     del self.channels[irc_lower(channelname)]
                     server.remove_member_from_channel(self, channelname)
@@ -555,9 +553,8 @@ class Client:
                     newtopic = arguments[1]
                     if not channel.set_state(newtopic, channel.key):
                         return
-                    self.message_channel(
-                        channel, b"TOPIC", b"%s :%s" % (channelname, newtopic), True
-                    )
+                    msg = b"%s :%s" % (channelname, newtopic)
+                    self.message_channel(channel, b"TOPIC", msg, include_self=True)
                     self.channel_log(
                         channel, b'set topic to "%s"' % newtopic, meta=True
                     )
@@ -728,6 +725,7 @@ class Client:
         channel: Channel,
         command: bytes,
         message: bytes,
+        *,
         include_self: bool = False,
     ) -> None:
         line = b":%s %s %s" % (self.prefix, command, message)
@@ -735,7 +733,9 @@ class Client:
             if client != self or include_self:
                 client.message(line)
 
-    def channel_log(self, channel: Channel, message: bytes, meta: bool = False) -> None:
+    def channel_log(
+        self, channel: Channel, message: bytes, *, meta: bool = False
+    ) -> None:
         if not self.server.channel_log_dir:
             return
         format_string = "[{}] * {} {}\n" if meta else "[{}] <{}> {}\n"
@@ -753,7 +753,7 @@ class Client:
         except (OSError, UnicodeEncodeError) as e:
             self.server.print_error(f"Could not write channel log {logfile}: {e}")
 
-    def message_related(self, msg: bytes, include_self: bool = False) -> None:
+    def message_related(self, msg: bytes, *, include_self: bool = False) -> None:
         clients = set()
         if include_self:
             clients.add(self)
@@ -873,7 +873,7 @@ class Server:
         try:
             pid = os.fork()
             if pid > 0:
-                self.print_info("PID: %d" % pid)
+                self.print_info(f"PID: {pid}")
                 sys.exit(0)
         except OSError:
             sys.exit(1)
@@ -1295,7 +1295,7 @@ def main() -> None:
         try:
             ports.append(int(port))
         except ValueError:
-            ap.error("bad port: %r" % port)
+            ap.error(f"bad port: {port!r}")
 
     server = Server(args, ports)
     if args.pid_file:

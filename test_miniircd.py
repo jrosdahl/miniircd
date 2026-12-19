@@ -22,6 +22,18 @@ from miniircd import Channel, Client, Server
 SERVER_PORT = 16667
 
 
+@pytest.mark.parametrize(
+    "error", [PermissionError(), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad byte")]
+)
+def test_unreadable_motd_is_treated_as_missing(error: Exception) -> None:
+    server = Server.__new__(Server)
+    server.motdfile = Path("motd.txt")
+    with patch.object(Path, "read_text", side_effect=error):
+        with patch.object(server, "print_error") as print_error:
+            assert server.get_motd_lines() == []
+    print_error.assert_called_once()
+
+
 def test_failed_channel_state_save_keeps_topic_and_key() -> None:
     sock = Mock(spec=socket.socket)
     sock.getpeername.return_value = ("127.0.0.1", 12345)

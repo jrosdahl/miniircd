@@ -13,6 +13,7 @@ Unreleased:
   * Keep the server running when channel log writes fail.
   * Keep the server running when channel state cannot be loaded.
   * Keep the previous topic and key when saving channel state fails.
+  * Treat unreadable or undecodable MOTD files as missing.
 
 2.3 (2023-12-22):
 

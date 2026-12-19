@@ -22,6 +22,25 @@ from miniircd import Channel, Client, Server
 SERVER_PORT = 16667
 
 
+def test_registration_nick_change_releases_previous_nickname() -> None:
+    server = Server.__new__(Server)
+    server.ipv6 = server.debug = False
+    server.cloak = server.password = ""
+    server.nicknames = {}
+    sock = Mock(spec=socket.socket)
+    sock.getpeername.return_value = ("127.0.0.1", 12345)
+    sock.fileno.return_value = 10
+    sock.recv.side_effect = [b"NICK alice\r\n", b"NICK bob\r\n"]
+    client = Client(server, sock)
+
+    client.socket_readable_notification()
+    assert server.get_client(b"alice") is client
+
+    client.socket_readable_notification()
+    assert server.get_client(b"alice") is None
+    assert server.get_client(b"bob") is client
+
+
 @pytest.mark.parametrize(
     "legacy_name, distinct_name, filename",
     [

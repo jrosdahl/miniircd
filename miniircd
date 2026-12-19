@@ -271,8 +271,9 @@ class Client:
             elif not self.__valid_nickname_regexp.match(nick):
                 self.reply(b"432 * %s :Erroneous nickname" % nick)
             else:
+                oldnickname = self.nickname
                 self.nickname = nick
-                server.client_changed_nickname(self, None)
+                server.client_changed_nickname(self, oldnickname)
         elif command == b"USER":
             if len(arguments) < 4:
                 self.reply_461(b"USER")

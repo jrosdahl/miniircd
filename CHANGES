@@ -18,6 +18,7 @@ Unreleased:
     with channel logs.
   * Keep separate saved state for distinct channel names.
   * Keep separate logs for distinct channel names.
+  * Release the previous nickname when a client changes it during registration.
 
 2.3 (2023-12-22):
 

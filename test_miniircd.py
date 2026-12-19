@@ -28,17 +28,27 @@ SERVER_PORT = 16667
         (b"#room_name", b"#room//name", "#room__name.state"),
         (b"#room_/name", b"#room/_name", "#room___name.state"),
         (b"#room", b"#room\xff", "#room.state"),
+        (b"#room", b"#room\\", "#room.state"),
     ],
 )
-def test_distinct_channel_names_keep_separate_state(
+def test_distinct_channel_names_keep_separate_state_and_logs(
     legacy_name: bytes, distinct_name: bytes, filename: str
 ) -> None:
     with tempfile.TemporaryDirectory() as directory:
         state_dir = Path(directory)
-        server = Mock(state_dir=state_dir)
-        (state_dir / filename).write_bytes(
+        server = Mock(
+            state_dir=state_dir,
+            channel_log_dir=state_dir,
+            ipv6=False,
+            cloak="",
+            password="",
+        )
+        state_file = state_dir / filename
+        state_file.write_bytes(
             b"# miniircd channel state v1\ntopic = b'Old topic'\nkey = b'old-key'\n"
         )
+        log_file = state_file.with_suffix(".log")
+        log_file.write_bytes(b"Old message\n")
 
         assert Channel(server, legacy_name).key == b"old-key"
         distinct_channel = Channel(server, distinct_name)
@@ -46,6 +56,15 @@ def test_distinct_channel_names_keep_separate_state(
         assert distinct_channel.set_state(b"Other topic", b"other-key")
         assert Channel(server, legacy_name).key == b"old-key"
         assert Channel(server, distinct_name).key == b"other-key"
+
+        sock = Mock(spec=socket.socket)
+        sock.getpeername.return_value = ("127.0.0.1", 12345)
+        client = Client(server, sock)
+        client.channel_log(distinct_channel, b"Other message")
+        assert log_file.read_bytes() == b"Old message\n"
+        assert {path.stem for path in state_dir.glob("*.log")} == {
+            path.stem for path in state_dir.glob("*.state")
+        }
 
 
 def test_upgrade_only_migrates_legacy_channel_state() -> None:

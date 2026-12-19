@@ -17,6 +17,7 @@ Unreleased:
   * Share saved state across equivalent channel names and avoid collisions
     with channel logs.
   * Keep separate saved state for distinct channel names.
+  * Keep separate logs for distinct channel names.
 
 2.3 (2023-12-22):
 

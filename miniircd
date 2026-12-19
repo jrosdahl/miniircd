@@ -50,20 +50,16 @@ MAX_OUTPUT_QUEUE_BYTES = 64 * 1024
 STATE_HEADER = b"# miniircd channel state v1\n"
 
 
-def _legacy_channel_name(name: bytes) -> str:
-    return name.decode(errors="ignore").replace("_", "__").replace("/", "_")
-
-
 def _encoded_channel_name(name: bytes) -> str:
     return quote_from_bytes(irc_lower(name), safe="!#&+{}~")
 
 
-def _state_filename(channel_name: bytes) -> str:
+def _channel_filename(channel_name: bytes, suffix: str) -> str:
     name = _encoded_channel_name(channel_name).replace("_", "__")
     # A run of underscores represents doubled underscores followed by at
     # most one slash. Keep other slashes escaped so the spelling is reversible.
     name = re.sub(r"%2F(?!%2F|_)", "_", name)
-    return f"{name}.state"
+    return f"{name}.{suffix}"
 
 
 def _write_file_atomically(path: Path, content: bytes) -> None:
@@ -89,7 +85,7 @@ class Channel:
         self._key: bytes | None = None
         self._state_path: Path | None
         if self.server.state_dir:
-            filename = _state_filename(name)
+            filename = _channel_filename(name, "state")
             self._state_path = self.server.state_dir / filename
             self._read_state()
         else:
@@ -747,8 +743,7 @@ class Client:
             return
         format_string = "[{}] * {} {}\n" if meta else "[{}] <{}> {}\n"
         timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-        logname = _legacy_channel_name(irc_lower(channel.name))
-        logfile = self.server.channel_log_dir / f"{logname}.log"
+        logfile = self.server.channel_log_dir / _channel_filename(channel.name, "log")
         logmsg = format_string.format(
             timestamp,
             self.nickname.decode(errors="replace"),

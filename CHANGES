@@ -21,6 +21,7 @@ Unreleased:
   * Release the previous nickname when a client changes it during registration.
   * Corrected the TLS certificate path in the chroot example.
   * Keep NAMES queries from creating empty channels.
+  * Allow NAMES queries for keyed channels.
 
 2.3 (2023-12-22):
 

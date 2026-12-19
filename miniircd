@@ -329,14 +329,14 @@ class Client:
                 server.print_error(f"Could not read state for {channelname!r}: {e}")
                 self.reply_403(channelname)
                 continue
-            if channel.key is not None and (len(keys) <= i or channel.key != keys[i]):
-                self.reply(
-                    b"475 %s %s :Cannot join channel (+k) - bad key"
-                    % (self.nickname, channelname)
-                )
-                continue
-
             if for_join:
+                key = channel.key
+                if key is not None and (len(keys) <= i or key != keys[i]):
+                    self.reply(
+                        b"475 %s %s :Cannot join channel (+k) - bad key"
+                        % (self.nickname, channelname)
+                    )
+                    continue
                 channel.add_member(self)
                 self.channels[irc_lower(channelname)] = channel
                 self.message_channel(channel, b"JOIN", channelname, include_self=True)

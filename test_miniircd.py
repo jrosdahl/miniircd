@@ -869,6 +869,10 @@ class TestTwoChannelsStuff(TwoClientsTwoChannelsFixture):
         self.expect("apa", r":apa!apa@127.0.0.1 MODE #fisk \+k nors")
         self.expect("lemur", r":apa!apa@127.0.0.1 MODE #fisk \+k nors")
 
+        self.send("apa", "NAMES #fisk")
+        self.expect("apa", r":local\S+ 353 apa = #fisk :apa lemur")
+        self.expect("apa", r":local\S+ 366 apa #fisk :End of NAMES list")
+
         self.send("apa", "PART #fisk")
         self.expect("apa", r":apa!apa@127.0.0.1 PART #fisk :apa")
         self.expect("lemur", r":apa!apa@127.0.0.1 PART #fisk :apa")

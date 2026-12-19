@@ -453,6 +453,7 @@ def test_reads_socket_with_high_file_descriptor() -> None:
 
 
 class ServerFixture:
+    server_name = socket.getfqdn()[:63]
     state_dir: str | None
 
     def setup_method(self) -> None:
@@ -531,7 +532,7 @@ class ServerFixture:
         signal.alarm(1)  # Give the server 1 second to respond
         line = self.connections[nick].readline().rstrip("\r\n")
         signal.alarm(0)  # Cancel the alarm
-        regexp = f"^{regexp}$".replace(r"local\S+", socket.getfqdn())
+        regexp = f"^{regexp}$".replace(r"local\S+", re.escape(self.server_name))
         m = re.match(regexp, line)
         assert m is not None, f"Regexp {regexp!r} didn't match {line!r}"
 
@@ -699,12 +700,15 @@ class TestBasicStuff(ServerFixture):
         self.expect("lemur", r":lemur!lemur@127.0.0.1 PART #fisk :boa")
         self.expect("apa", r":lemur!lemur@127.0.0.1 PART #fisk :boa")
 
+    def nicks_per_names_reply(self, nick: str) -> int:
+        prefix = f":{self.server_name} 353 {nick} = #fisk :"
+        available = 512 - len(prefix.encode()) - len(b"\r\n")
+        # Each nickname after the first needs a leading space.
+        return (available + 1) // (len(nick.encode()) + 1)
+
     def test_join_and_name_many_users(self) -> None:
         base_nick = "A" * 49
-        # :FQDN 353 nick = #fisk :
-        base_len = len(socket.getfqdn()) + 66
-
-        one_line = (512 - base_len) // 50
+        one_line = self.nicks_per_names_reply(f"{base_nick}0")
         nick_list_one = []
         for i in range(one_line):
             long_nick = f"{base_nick}{i}"
@@ -736,10 +740,7 @@ class TestBasicStuff(ServerFixture):
 
     def test_join_and_request_names(self) -> None:
         base_nick = "A" * 49
-        # :FQDN 353 nick = #fisk :
-        base_len = len(socket.getfqdn()) + 66
-
-        one_line = (512 - base_len) // 50
+        one_line = self.nicks_per_names_reply(f"{base_nick}0")
         nick_list_one = []
         for i in range(one_line):
             long_nick = "%s%d" % (base_nick, i)

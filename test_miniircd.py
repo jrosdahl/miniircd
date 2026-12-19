@@ -573,6 +573,13 @@ class TestBasicStuff(ServerFixture):
     def test_registration(self) -> None:
         self.connect("apa")
 
+    def test_names_does_not_create_channel(self) -> None:
+        self.connect("apa")
+        self.send("apa", "NAMES #missing")
+        self.expect("apa", r":local\S+ 366 apa #missing :End of NAMES list")
+        self.send("apa", "LIST #missing")
+        self.expect("apa", r":local\S+ 323 apa :End of LIST")
+
     def test_bad_ping(self) -> None:
         self.connect("apa")
         self.send("apa", "PING")

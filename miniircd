@@ -316,6 +316,13 @@ class Client:
             if not valid_channel_re.match(channelname):
                 self.reply_403(channelname)
                 continue
+            end_of_names = b"366 %s %s :End of NAMES list" % (
+                self.nickname,
+                channelname,
+            )
+            if not for_join and not server.has_channel(channelname):
+                self.reply(end_of_names)
+                continue
             try:
                 channel = server.get_channel(channelname)
             except (OSError, SyntaxError, ValueError, TypeError, RecursionError) as e:
@@ -358,7 +365,7 @@ class Client:
                     names += b" " + name
             if names:
                 self.reply(names)
-            self.reply(b"366 %s %s :End of NAMES list" % (self.nickname, channelname))
+            self.reply(end_of_names)
 
     def __command_handler(self, command: bytes, arguments: Sequence[bytes]) -> None:
         def away_handler() -> None:

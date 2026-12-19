@@ -22,6 +22,7 @@ Unreleased:
   * Corrected the TLS certificate path in the chroot example.
   * Keep NAMES queries from creating empty channels.
   * Allow NAMES queries for keyed channels.
+  * Report invalid TLS options as usage errors.
 
 2.3 (2023-12-22):
 

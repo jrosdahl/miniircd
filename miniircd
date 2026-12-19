@@ -1248,10 +1248,10 @@ def main() -> None:
     args = ap.parse_args()
 
     if bool(args.ssl_cert_file) != bool(args.ssl_key_file):
-        args.error("Must specify both --ssl-cert-file and --ssl-key-file")
+        ap.error("Must specify both --ssl-cert-file and --ssl-key-file")
     if args.ssl_pem_file:
         if args.ssl_cert_file:
-            args.error("Cannot specify both --ssl-pem-file and --ssl-cert-file")
+            ap.error("Cannot specify both --ssl-pem-file and --ssl-cert-file")
         args.ssl_cert_file = args.ssl_pem_file
         args.ssl_key_file = args.ssl_pem_file
 

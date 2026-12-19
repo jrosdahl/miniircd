@@ -38,12 +38,37 @@ from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import cast
+from urllib.parse import quote_from_bytes
 
 Socket = socket.socket
 
 VERSION = "2.3"
 MAX_INPUT_LINE_BYTES = 512
 MAX_OUTPUT_QUEUE_BYTES = 64 * 1024
+STATE_HEADER = b"# miniircd channel state v1\n"
+
+
+def _legacy_channel_name(name: bytes) -> str:
+    return name.decode(errors="ignore").replace("_", "__").replace("/", "_")
+
+
+def _state_filename(legacy_name: str) -> str:
+    name = quote_from_bytes(irc_lower(legacy_name.encode()), safe="!#&+{}~")
+    return f"{name}.state"
+
+
+def _write_file_atomically(path: Path, content: bytes) -> None:
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", dir=path.parent, delete=False) as f:
+            temporary_path = Path(f.name)
+            f.write(content)
+        temporary_path.replace(path)
+    except OSError:
+        if temporary_path is not None:
+            with suppress(OSError):
+                temporary_path.unlink()
+        raise
 
 
 class Channel:
@@ -55,10 +80,8 @@ class Channel:
         self._key: bytes | None = None
         self._state_path: Path | None
         if self.server.state_dir:
-            fs_safe_name = (
-                name.decode(errors="ignore").replace("_", "__").replace("/", "_")
-            )
-            self._state_path = self.server.state_dir / fs_safe_name
+            filename = _state_filename(_legacy_channel_name(name))
+            self._state_path = self.server.state_dir / filename
             self._read_state()
         else:
             self._state_path = None
@@ -83,11 +106,12 @@ class Channel:
         if self._state_path is None:
             return
         try:
-            contents = self._state_path.read_text(encoding="ascii")
+            content = self._state_path.read_bytes()
         except FileNotFoundError:
             return
 
-        topic_line, key_line = contents.splitlines()
+        content = content.removeprefix(STATE_HEADER)
+        topic_line, key_line = content.decode("ascii").splitlines()
         if not (topic_line.startswith("topic = ") and key_line.startswith("key = ")):
             raise ValueError("Expected a topic and key in the channel state file")
         topic = literal_eval(topic_line.removeprefix("topic = "))
@@ -107,19 +131,10 @@ class Channel:
 
     def set_state(self, topic: bytes, key: bytes | None) -> bool:
         if self._state_path is not None:
-            path = None
             try:
-                with tempfile.NamedTemporaryFile(
-                    mode="w", dir=self._state_path.parent, delete=False
-                ) as f:
-                    path = Path(f.name)
-                    f.write("topic = %r\n" % topic)
-                    f.write("key = %r\n" % key)
-                path.replace(self._state_path)
+                content = STATE_HEADER + b"topic = %r\nkey = %r\n" % (topic, key)
+                _write_file_atomically(self._state_path, content)
             except OSError as e:
-                if path is not None:
-                    with suppress(OSError):
-                        path.unlink()
                 self.server.print_error(f"Could not write state for {self.name!r}: {e}")
                 return False
         self._topic = topic
@@ -725,8 +740,7 @@ class Client:
             return
         format_string = "[{}] * {} {}\n" if meta else "[{}] <{}> {}\n"
         timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-        channel_name = irc_lower(channel.name).decode(errors="ignore")
-        logname = channel_name.replace("_", "__").replace("/", "_")
+        logname = _legacy_channel_name(irc_lower(channel.name))
         logfile = self.server.channel_log_dir / f"{logname}.log"
         logmsg = format_string.format(
             timestamp,
@@ -937,6 +951,32 @@ class Server:
     def remove_channel(self, channel: Channel) -> None:
         del self.channels[irc_lower(channel.name)]
 
+    def _upgrade_channel_state(self) -> None:
+        if not self.state_dir:
+            return
+        marker = self.state_dir / ".miniircd-state-v1"
+        if marker.is_file():
+            return
+
+        # A legacy channel name ending in .state can be another file's
+        # destination. Move the longer name first.
+        sources = sorted(self.state_dir.iterdir(), key=lambda p: (-len(p.name), p.name))
+        for source in sources:
+            name = source.name
+            if (
+                not name.startswith(("#", "&", "+", "!"))
+                or name.endswith(".log")
+                or not source.is_file()
+            ):
+                continue
+            content = source.read_bytes()
+            if content.startswith(b"topic ="):
+                destination = self.state_dir / _state_filename(name)
+                if not destination.exists():
+                    _write_file_atomically(destination, STATE_HEADER + content)
+                source.unlink()
+        marker.touch(exist_ok=False)
+
     def start(self) -> None:
         serversockets = []
         for port in self.ports:
@@ -963,6 +1003,11 @@ class Server:
             self.print_info(f"Setting uid:gid to {self.setuid[0]}:{self.setuid[1]}")
 
         self.init_logging()
+        try:
+            self._upgrade_channel_state()
+        except (OSError, ValueError) as e:
+            self.print_error(f"Could not upgrade channel state: {e}")
+            sys.exit(1)
         try:
             self.run(serversockets)
         except Exception:

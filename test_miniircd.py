@@ -22,6 +22,99 @@ from miniircd import Channel, Client, Server
 SERVER_PORT = 16667
 
 
+def test_upgrade_only_migrates_legacy_channel_state() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        state_dir = Path(directory)
+        legacy_state = state_dir / "#Chat["
+        state_contents = b"topic = b'Meeting notes'\nkey = b'old-key'\n"
+        legacy_state.write_bytes(state_contents)
+        ignored_files = {
+            "#chat.log": state_contents,
+            "notes": state_contents,
+            "#notes": b"Unrelated file\n",
+        }
+        for name, contents in ignored_files.items():
+            (state_dir / name).write_bytes(contents)
+
+        server = Server.__new__(Server)
+        server.state_dir = state_dir
+        server._upgrade_channel_state()
+        assert (state_dir / ".miniircd-state-v1").is_file()
+        assert (state_dir / "#chat{.state").read_bytes() == (
+            b"# miniircd channel state v1\n" + state_contents
+        )
+        assert set(p.name for p in state_dir.iterdir()) == {
+            ".miniircd-state-v1",
+            "#chat{.state",
+            *ignored_files,
+        }
+        for name, contents in ignored_files.items():
+            assert (state_dir / name).read_bytes() == contents
+
+        with patch.object(Path, "iterdir", side_effect=AssertionError):
+            server._upgrade_channel_state()
+            channel = Channel(server, b"#chat{")
+        assert channel.topic == b"Meeting notes"
+        assert channel.key == b"old-key"
+
+
+def test_state_upgrade_keeps_first_matching_file() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        state_dir = Path(directory)
+        first = state_dir / "#chat["
+        second = state_dir / "#chat{"
+        first.write_bytes(b"topic = b'First'\nkey = b'one'\n")
+        second.write_bytes(b"topic = b'Second'\nkey = b'two'\n")
+        server = Server.__new__(Server)
+        server.state_dir = state_dir
+        server._upgrade_channel_state()
+
+        assert {path.name for path in state_dir.iterdir()} == {
+            ".miniircd-state-v1",
+            "#chat{.state",
+        }
+        channel = Channel(server, b"#chat[")
+        assert channel.topic == b"First"
+        assert channel.key == b"one"
+
+
+def test_state_upgrade_preserves_existing_destination() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        state_dir = Path(directory)
+        source = state_dir / "#chat"
+        destination = state_dir / "#chat.state"
+        source.write_bytes(b"topic = b'Old topic'\nkey = None\n")
+        destination.write_bytes(b"Unrelated file\n")
+        server = Server.__new__(Server)
+        server.state_dir = state_dir
+        server._upgrade_channel_state()
+
+        assert not source.exists()
+        assert destination.read_bytes() == b"Unrelated file\n"
+
+
+def test_state_upgrade_can_resume_after_a_legacy_file_cannot_be_removed() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        state_dir = Path(directory)
+        for name in ["#Alpha.state", "#Beta"]:
+            (state_dir / name).write_bytes(b"topic = b'Original'\nkey = None\n")
+        server = Server.__new__(Server)
+        server.state_dir = state_dir
+        with patch.object(Path, "unlink", side_effect=OSError("Removal interrupted")):
+            with pytest.raises(OSError, match="Removal interrupted"):
+                server._upgrade_channel_state()
+
+        assert (state_dir / "#Alpha.state").is_file()
+        assert (state_dir / "#alpha.state.state").is_file()
+        assert not (state_dir / ".miniircd-state-v1").exists()
+        server._upgrade_channel_state()
+        assert {path.name for path in state_dir.iterdir()} == {
+            ".miniircd-state-v1",
+            "#alpha.state.state",
+            "#beta.state",
+        }
+
+
 @pytest.mark.parametrize(
     "error", [PermissionError(), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad byte")]
 )
@@ -47,6 +140,7 @@ def test_failed_channel_state_save_keeps_topic_and_key() -> None:
 
     with tempfile.TemporaryDirectory() as directory:
         state_dir = Path(directory)
+        state_file = state_dir / "#chat.state"
         server = Mock(ipv6=False, cloak="", password="", debug=False, clients={})
         server.name = b"localhost"
         server.state_dir = state_dir
@@ -59,8 +153,8 @@ def test_failed_channel_state_save_keeps_topic_and_key() -> None:
         channel.add_member(client)
         client.channels[channel.name] = channel
         server.get_channel.return_value = channel
-        state_file = state_dir / "#chat"
         saved = state_file.read_bytes()
+        assert saved.startswith(b"# miniircd channel state v1\n")
 
         client.socket_readable_notification()
         client.socket_writable_notification()
@@ -70,7 +164,7 @@ def test_failed_channel_state_save_keeps_topic_and_key() -> None:
         client.socket_writable_notification()
 
         assert state_file.read_bytes() == saved
-        assert list(state_dir.iterdir()) == [state_file]
+        assert list(state_file.parent.iterdir()) == [state_file]
         assert sock.send.call_args.args[0].splitlines() == [
             b":localhost 332 alice #chat :old topic",
             b":localhost 324 alice #chat +k old-key",
@@ -754,11 +848,11 @@ class TestPersistentState(ServerFixture):
 
     def test_bad_channel_state_leaves_channel_unavailable(self) -> None:
         assert self.state_dir is not None
-        state_dir = Path(self.state_dir)
-        damaged_state = state_dir / "#damaged"
-        damaged_state.write_text("topic = b'Incomplete'\n", encoding="ascii")
-        (state_dir / "#unreadable").mkdir()
         self.connect("apa")
+        state_dir = Path(self.state_dir)
+        damaged_state = state_dir / "#damaged.state"
+        damaged_state.write_text("topic = b'Incomplete'\n", encoding="ascii")
+        (state_dir / "#unreadable.state").mkdir()
 
         self.send("apa", "JOIN #damaged,#unreadable")
         self.expect("apa", r":local\S+ 403 apa #damaged :.*")

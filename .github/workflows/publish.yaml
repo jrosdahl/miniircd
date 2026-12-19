@@ -1,12 +1,115 @@
 name: Publish to PyPI
 
 on:
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      target:
+        description: What to test
+        type: choice
+        required: true
+        default: publish-to-testpypi
+        options:
+          - publish-to-testpypi
+          - check-pypi
 
 permissions: {}
 
 jobs:
-  placeholder:
+  build:
+    if: github.event_name == 'release' || inputs.target == 'publish-to-testpypi'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - run: echo "Placeholder."
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Check release tag
+        run: |
+          expected_tag=$(python -c 'from miniircd import VERSION; print(f"v{VERSION}")')
+          if [[ "$GITHUB_REF" != "refs/tags/$expected_tag" ]]; then
+            printf 'Expected release tag %s, got %s\n' "$expected_tag" "$GITHUB_REF" >&2
+            exit 1
+          fi
+      - run: python -m pip install -e '.[dev]' 'ruff==0.14.11'
+      - run: make test
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-distributions
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/miniircd/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: python-distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  publish-testpypi:
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'publish-to-testpypi'
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/miniircd/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: python-distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  check-pypi:
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'check-pypi'
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - name: Check PyPI Trusted Publishing credentials
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from urllib.request import Request, urlopen
+
+          github_token_url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+          github_request_token = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
+          github_request = Request(
+              f"{github_token_url}&audience=pypi",
+              headers={"Authorization": f"Bearer {github_request_token}"},
+          )
+          with urlopen(github_request, timeout=30) as response:
+              oidc_token = json.load(response)["value"]
+
+          pypi_request = Request(
+              "https://pypi.org/_/oidc/mint-token",
+              data=json.dumps({"token": oidc_token}).encode(),
+              headers={"Content-Type": "application/json"},
+          )
+          with urlopen(pypi_request, timeout=30) as response:
+              if not json.load(response).get("token"):
+                  raise SystemExit("PyPI did not issue a publishing token.")
+          print("PyPI accepted the Trusted Publisher identity.")
+          PY

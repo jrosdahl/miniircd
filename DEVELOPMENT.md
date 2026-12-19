@@ -14,13 +14,17 @@ To run the tests:
 
 ## Packaging
 
-To build the wheel, first install in development mode with `[dev]` extras. This
-will ensure that build and twine are installed.
+Install the `[dev]` extras to build and check a wheel and source distribution
+locally:
 
-Build the wheel:
+    python3 -m build
+    python3 -m twine check --strict dist/*
 
-    python3 -m build .
+## Publishing to PyPI
 
-Upload new the version to PyPI:
+For each release, update `VERSION` in `miniircd` and the release notes in
+`CHANGES`. In [GitHub Releases][releases], publish a release whose tag is `v`
+followed by `VERSION`, such as `v2.4` for version `2.4`. Check that **Publish to
+PyPI** succeeds in the repository's **Actions** tab.
 
-    python3 -m twine upload dist/*
+[releases]: https://github.com/jrosdahl/miniircd/releases

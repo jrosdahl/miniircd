@@ -1186,7 +1186,7 @@ def irc_lower(s: bytes) -> bytes:
     return s.translate(_ircstring_translation)
 
 
-def main() -> None:
+def parse_args() -> tuple[ArgumentParser, Args]:
     ap = ArgumentParser(description="miniircd is a small and limited IRC server.")
     ap.add_argument("--version", action="version", version=VERSION)
     ap.add_argument(
@@ -1292,6 +1292,11 @@ def main() -> None:
 
     args = Args()
     ap.parse_args(namespace=args)
+    return ap, args
+
+
+def main() -> None:
+    ap, args = parse_args()
 
     if bool(args.ssl_cert_file) != bool(args.ssl_key_file):
         ap.error("Must specify both --ssl-cert-file and --ssl-key-file")

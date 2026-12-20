@@ -887,6 +887,10 @@ class TestTwoChannelsStuff(TwoClientsTwoChannelsFixture):
         self.send("apa", "TOPIC #fisk")
         self.expect("apa", r":local\S+ 331 apa #fisk :.*")
 
+    def test_topic_outside_channel(self) -> None:
+        self.send("apa", "TOPIC #other")
+        self.expect("apa", r":local\S+ 442 apa #other :You're not on that channel")
+
     def test_set_topic(self) -> None:
         self.send("apa", "TOPIC #fisk :sill")
         self.expect("apa", r":apa!apa@127.0.0.1 TOPIC #fisk :sill")

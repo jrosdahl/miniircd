@@ -585,7 +585,10 @@ class Client:
                             % (self.nickname, channel.name)
                         )
             else:
-                self.reply(b"442 %s :You're not on that channel" % channelname)
+                self.reply(
+                    b"442 %s %s :You're not on that channel"
+                    % (self.nickname, channelname)
+                )
 
         def wallops_handler() -> None:
             if len(arguments) < 1:

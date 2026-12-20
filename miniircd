@@ -866,7 +866,7 @@ class Server:
     def remove_pid_file(self, filename: Path) -> None:
         try:
             filename.unlink()
-        except Exception:
+        except OSError:
             self.print_error(f"Could not remove PID file {filename!r}")
 
     def daemonize(self) -> None:
@@ -1123,7 +1123,7 @@ class Server:
         if self.ssl_context:
             try:
                 client = self.ssl_context.wrap_socket(client, server_side=True)
-            except Exception as e:
+            except OSError as e:
                 self.print_error(
                     f"SSL error for connection from {addr[0]}:{addr[1]}: {e}"
                 )
@@ -1132,10 +1132,8 @@ class Server:
             self.clients[client] = Client(self, client)
             self.print_info(f"Accepted connection from {addr[0]}:{addr[1]}.")
         except OSError:
-            try:
+            with suppress(OSError):
                 client.close()
-            except Exception:
-                pass
         return True
 
 

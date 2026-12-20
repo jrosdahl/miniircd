@@ -131,7 +131,7 @@ def test_upgrade_only_migrates_legacy_channel_state() -> None:
         assert (state_dir / "#chat{.state").read_bytes() == (
             b"# miniircd channel state v1\n" + state_contents
         )
-        assert set(p.name for p in state_dir.iterdir()) == {
+        assert {p.name for p in state_dir.iterdir()} == {
             ".miniircd-state-v1",
             "#chat{.state",
             *ignored_files,
@@ -188,9 +188,11 @@ def test_state_upgrade_can_resume_after_a_legacy_file_cannot_be_removed() -> Non
             (state_dir / name).write_bytes(b"topic = b'Original'\nkey = None\n")
         server = Server.__new__(Server)
         server.state_dir = state_dir
-        with patch.object(Path, "unlink", side_effect=OSError("Removal interrupted")):
-            with pytest.raises(OSError, match="Removal interrupted"):
-                server._upgrade_channel_state()
+        with (
+            patch.object(Path, "unlink", side_effect=OSError("Removal interrupted")),
+            pytest.raises(OSError, match="Removal interrupted"),
+        ):
+            server._upgrade_channel_state()
 
         assert (state_dir / "#Alpha.state").is_file()
         assert (state_dir / "#alpha.state.state").is_file()
@@ -209,9 +211,11 @@ def test_state_upgrade_can_resume_after_a_legacy_file_cannot_be_removed() -> Non
 def test_unreadable_motd_is_treated_as_missing(error: Exception) -> None:
     server = Server.__new__(Server)
     server.motdfile = Path("motd.txt")
-    with patch.object(Path, "read_text", side_effect=error):
-        with patch.object(server, "print_error") as print_error:
-            assert server.get_motd_lines() == []
+    with (
+        patch.object(Path, "read_text", side_effect=error),
+        patch.object(server, "print_error") as print_error,
+    ):
+        assert server.get_motd_lines() == []
     print_error.assert_called_once()
 
 
@@ -222,8 +226,10 @@ def test_failed_channel_state_save_keeps_topic_and_key() -> None:
     sock.send.side_effect = len
     sock.recv.side_effect = [
         b"NICK alice\r\nUSER alice * * :Alice\r\n",
-        b"TOPIC #chat :new\r\nMODE #chat +k new\r\nMODE #chat -k\r\n"
-        b"TOPIC #chat\r\nMODE #chat\r\n",
+        (
+            b"TOPIC #chat :new\r\nMODE #chat +k new\r\nMODE #chat -k\r\n"
+            b"TOPIC #chat\r\nMODE #chat\r\n"
+        ),
     ]
 
     with tempfile.TemporaryDirectory() as directory:
@@ -536,7 +542,7 @@ class ServerFixture:
             arguments = [
                 "miniircd",
                 # "--debug",
-                "--ports=%d" % SERVER_PORT,
+                f"--ports={SERVER_PORT}",
             ]
             if persistent:
                 arguments.append(f"--state-dir={self.state_dir}")
@@ -590,7 +596,7 @@ class ServerFixture:
 
     def expect(self, nick: str, regexp: str) -> None:
         def timeout_handler(signum: int, frame: FrameType | None) -> None:
-            raise AssertionError("timeout while waiting for %r" % regexp)
+            raise AssertionError(f"timeout while waiting for {regexp!r}")
 
         signal.signal(signal.SIGALRM, timeout_handler)
         signal.alarm(1)  # Give the server 1 second to respond
@@ -791,10 +797,7 @@ class TestBasicStuff(ServerFixture):
             nick_list_two.append(long_nick)
             self.connect(long_nick)
             self.send(long_nick, "JOIN #fisk")
-            self.expect(
-                long_nick,
-                r":%(nick)s!%(nick)s@127.0.0.1 JOIN #fisk" % {"nick": long_nick},
-            )
+            self.expect(long_nick, rf":{long_nick}!{long_nick}@127.0.0.1 JOIN #fisk")
             self.expect(long_nick, rf":local\S+ 331 {long_nick} #fisk :.*")
             nicks_one = " ".join(nick_list_one)
             self.expect(long_nick, rf":local\S+ 353 {long_nick} = #fisk :{nicks_one}")
@@ -807,78 +810,50 @@ class TestBasicStuff(ServerFixture):
         one_line = self.nicks_per_names_reply(f"{base_nick}0")
         nick_list_one = []
         for i in range(one_line):
-            long_nick = "%s%d" % (base_nick, i)
+            long_nick = f"{base_nick}{i}"
             nick_list_one.append(long_nick)
             self.connect(long_nick)
             self.send(long_nick, "JOIN #fisk")
 
         nick_list_two = []
         for i in range(10 - one_line):
-            long_nick = "%s%d" % (base_nick, one_line + i)
+            long_nick = f"{base_nick}{one_line + i}"
             nick_list_two.append(long_nick)
             self.connect(long_nick)
             self.send(long_nick, "JOIN #fisk")
 
-        self.expect(
-            long_nick,
-            r":%(nick)s!%(nick)s@127.0.0.1 JOIN #fisk" % {"nick": long_nick},
-        )
-        self.expect(long_nick, r":local\S+ 331 %s #fisk :.*" % long_nick)
-        self.expect(
-            long_nick,
-            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_one)),
-        )
-        self.expect(
-            long_nick,
-            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_two)),
-        )
-        self.expect(long_nick, r":local\S+ 366 %s #fisk :.*" % long_nick)
+        nicks_one = " ".join(nick_list_one)
+        nicks_two = " ".join(nick_list_two)
+        self.expect(long_nick, rf":{long_nick}!{long_nick}@127.0.0.1 JOIN #fisk")
+        self.expect(long_nick, rf":local\S+ 331 {long_nick} #fisk :.*")
+        self.expect(long_nick, rf":local\S+ 353 {long_nick} = #fisk :{nicks_one}")
+        self.expect(long_nick, rf":local\S+ 353 {long_nick} = #fisk :{nicks_two}")
+        self.expect(long_nick, rf":local\S+ 366 {long_nick} #fisk :.*")
 
         # Request for one channel
         self.send(long_nick, "NAMES #fisk")
-        self.expect(
-            long_nick,
-            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_one)),
-        )
-        self.expect(
-            long_nick,
-            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_two)),
-        )
-        self.expect(long_nick, r":local\S+ 366 %s #fisk :.*" % long_nick)
+        self.expect(long_nick, rf":local\S+ 353 {long_nick} = #fisk :{nicks_one}")
+        self.expect(long_nick, rf":local\S+ 353 {long_nick} = #fisk :{nicks_two}")
+        self.expect(long_nick, rf":local\S+ 366 {long_nick} #fisk :.*")
 
         # Request no channel
         self.send(long_nick, "NAMES")
-        self.expect(
-            long_nick,
-            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_one)),
-        )
-        self.expect(
-            long_nick,
-            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_two)),
-        )
-        self.expect(long_nick, r":local\S+ 366 %s #fisk :.*" % long_nick)
+        self.expect(long_nick, rf":local\S+ 353 {long_nick} = #fisk :{nicks_one}")
+        self.expect(long_nick, rf":local\S+ 353 {long_nick} = #fisk :{nicks_two}")
+        self.expect(long_nick, rf":local\S+ 366 {long_nick} #fisk :.*")
 
         # Request for multiple channels
         self.send(long_nick, "JOIN #test")
-        self.expect(
-            long_nick,
-            r":%(nick)s!%(nick)s@127.0.0.1 JOIN #test" % {"nick": long_nick},
-        )
-        self.expect(long_nick, r":local\S+ 331 %s #test :.*" % long_nick)
-        self.expect(long_nick, r":local\S+ 353 %s = #test :%s" % (long_nick, long_nick))
-        self.expect(long_nick, r":local\S+ 366 %s #test :.*" % long_nick)
+        self.expect(long_nick, rf":{long_nick}!{long_nick}@127.0.0.1 JOIN #test")
+        self.expect(long_nick, rf":local\S+ 331 {long_nick} #test :.*")
+        self.expect(long_nick, rf":local\S+ 353 {long_nick} = #test :{long_nick}")
+        self.expect(long_nick, rf":local\S+ 366 {long_nick} #test :.*")
         self.send(long_nick, "NAMES #fisk,#test")
-        self.expect(
-            long_nick,
-            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_one)),
-        )
-        self.expect(
-            long_nick,
-            r":local\S+ 353 %s = #fisk :%s" % (long_nick, " ".join(nick_list_two)),
-        )
-        self.expect(long_nick, r":local\S+ 366 %s #fisk :.*" % long_nick)
-        self.expect(long_nick, r":local\S+ 353 %s = #test :%s" % (long_nick, long_nick))
-        self.expect(long_nick, r":local\S+ 366 %s #test :.*" % long_nick)
+        self.expect(long_nick, rf":local\S+ 353 {long_nick} = #fisk :{nicks_one}")
+        self.expect(long_nick, rf":local\S+ 353 {long_nick} = #fisk :{nicks_two}")
+        self.expect(long_nick, rf":local\S+ 366 {long_nick} #fisk :.*")
+        self.expect(long_nick, rf":local\S+ 353 {long_nick} = #test :{long_nick}")
+        self.expect(long_nick, rf":local\S+ 366 {long_nick} #test :.*")
 
     def test_ison(self) -> None:
         self.connect("apa")

@@ -30,7 +30,7 @@ import string
 import sys
 import tempfile
 import time
-from argparse import ArgumentParser, Namespace
+from argparse import ArgumentParser
 from ast import literal_eval
 from contextlib import suppress
 from datetime import datetime, timezone
@@ -807,30 +807,56 @@ class Client:
             self.reply(b"422 %s :MOTD File is missing" % self.nickname)
 
 
+class Args:
+    channel_log_dir: Path | None
+    chroot: Path | None = None
+    cloak: str | None
+    daemon: bool
+    debug: bool
+    ipv6: bool
+    listen: str | None
+    log_count: int
+    log_file: Path | None
+    log_max_size: int
+    motd: Path | None
+    password: str | None
+    password_file: Path | None
+    pid_file: Path | None
+    ports: str | None
+    setuid: str | None = None
+    ssl_cert_file: Path | None
+    ssl_key_file: Path | None
+    ssl_pem_file: Path | None
+    state_dir: Path | None
+    verbose: bool
+
+
 class Server:
-    def __init__(self, args: Namespace, ports: Collection[int]) -> None:
+    def __init__(
+        self, args: Args, ports: Collection[int], setuid: tuple[int, int] | None
+    ) -> None:
         self.ports = ports
-        self.password: str = args.password
-        self.motdfile: Path = args.motd
-        self.verbose: bool = args.verbose
-        self.ipv6: bool = args.ipv6
-        self.debug: bool = args.debug
-        self.channel_log_dir: Path = args.channel_log_dir
-        self.chroot: Path = args.chroot
-        self.setuid: tuple[int, int] = args.setuid
-        self.state_dir: Path = args.state_dir
-        self.log_file: Path = args.log_file
-        self.log_max_bytes: int = args.log_max_size * 1024 * 1024
-        self.log_count: int = args.log_count
+        self.password = args.password or ""
+        self.motdfile = args.motd
+        self.verbose = args.verbose or args.debug
+        self.ipv6 = args.ipv6
+        self.debug = args.debug
+        self.channel_log_dir = args.channel_log_dir
+        self.chroot = args.chroot
+        self.setuid = setuid
+        self.state_dir = args.state_dir
+        self.log_file = args.log_file
+        self.log_max_bytes = args.log_max_size * 1024 * 1024
+        self.log_count = args.log_count
         self.logger: logging.Logger | None = None
-        self.cloak: str = args.cloak
+        self.cloak = args.cloak or ""
         self.name: bytes
         self.ssl_context: ssl.SSLContext | None
 
         if args.password_file:
             self.password = args.password_file.read_text().strip("\n")
 
-        if args.ssl_key_file:
+        if args.ssl_key_file and args.ssl_cert_file:
             import ssl
 
             ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -1264,7 +1290,8 @@ def main() -> None:
         help="be verbose (print some progress messages to stdout)",
     )
 
-    args = ap.parse_args()
+    args = Args()
+    ap.parse_args(namespace=args)
 
     if bool(args.ssl_cert_file) != bool(args.ssl_key_file):
         ap.error("Must specify both --ssl-cert-file and --ssl-key-file")
@@ -1274,18 +1301,9 @@ def main() -> None:
         args.ssl_cert_file = args.ssl_pem_file
         args.ssl_key_file = args.ssl_pem_file
 
-    if os.name != "posix":
-        args.chroot = False
-        args.setuid = False
-    if args.debug:
-        args.verbose = True
-    if args.ports is None:
-        if args.ssl_key_file is None:
-            args.ports = "6667"
-        else:
-            args.ports = "6697"
     if args.chroot and os.getuid() != 0:
         ap.error("Must be root to use --chroot")
+    setuid: tuple[int, int] | None = None
     if args.setuid:
         from grp import getgrnam
         from pwd import getpwnam
@@ -1294,46 +1312,44 @@ def main() -> None:
             ap.error("Must be root to use --setuid")
         matches = args.setuid.split(":")
         if len(matches) == 2:
-            args.setuid = (getpwnam(matches[0]).pw_uid, getgrnam(matches[1]).gr_gid)
+            setuid = (getpwnam(matches[0]).pw_uid, getgrnam(matches[1]).gr_gid)
         elif len(matches) == 1:
-            args.setuid = (getpwnam(matches[0]).pw_uid, getpwnam(matches[0]).pw_gid)
+            setuid = (getpwnam(matches[0]).pw_uid, getpwnam(matches[0]).pw_gid)
         else:
             ap.error(
                 "Specify a user, or user and group separated by a colon, e.g. --setuid"
                 " daemon, --setuid nobody:nobody"
             )
-    if (
-        os.name == "posix"
-        and not args.setuid
-        and (os.getuid() == 0 or os.getgid() == 0)
-    ):
+    if os.name == "posix" and setuid is None and (os.getuid() == 0 or os.getgid() == 0):
         ap.error(
             "Running this service as root is not recommended. Use the --setuid option"
             " to switch to an unprivileged account after startup. If you really intend"
             ' to run as root, use "--setuid root".'
         )
 
+    ports_arg = args.ports
+    if ports_arg is None:
+        ports_arg = "6697" if args.ssl_key_file else "6667"
     ports = []
-    for port in re.split(r"[,\s]+", args.ports):
+    for port in re.split(r"[,\s]+", ports_arg):
         try:
             ports.append(int(port))
         except ValueError:
             ap.error(f"bad port: {port!r}")
 
-    server = Server(args, ports)
-    if args.pid_file:
-        args.pid_file = args.pid_file.resolve()
+    server = Server(args, ports, setuid)
+    pid_file = args.pid_file.resolve() if args.pid_file else None
     if args.daemon:
         server.daemonize()
-    if args.pid_file:
-        server.make_pid_file(args.pid_file)
+    if pid_file:
+        server.make_pid_file(pid_file)
     try:
         server.start()
     except KeyboardInterrupt:
         server.print_error("Interrupted.")
     finally:
-        if args.pid_file:
-            server.remove_pid_file(args.pid_file)
+        if pid_file:
+            server.remove_pid_file(pid_file)
 
 
 if __name__ == "__main__":

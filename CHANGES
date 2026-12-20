@@ -25,6 +25,7 @@ Unreleased:
   * Keep NAMES queries from creating empty channels.
   * Allow NAMES queries for keyed channels.
   * Report invalid TLS options as usage errors.
+  * Send RPL_LUSERME in response to LUSERS.
 
 2.3 (2023-12-22):
 

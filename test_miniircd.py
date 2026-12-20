@@ -866,12 +866,12 @@ class TestBasicStuff(ServerFixture):
 
     def test_lusers(self) -> None:
         self.connect("apa")
+        self.connect("lemur")
         self.send("apa", "lusers")
         self.expect(
-            "apa",
-            r":local\S+ 251 apa :There are \d+ users and \d+ services"
-            r" on \d+ servers*",
+            "apa", r":local\S+ 251 apa :There are 2 users and 0 services on 1 server"
         )
+        self.expect("apa", r":local\S+ 255 apa :I have 2 clients and 0 servers")
 
 
 class TestTwoChannelsStuff(TwoClientsTwoChannelsFixture):

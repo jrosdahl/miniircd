@@ -411,6 +411,10 @@ class Client:
 
         def lusers_handler() -> None:
             self.send_lusers()
+            self.reply(
+                b"255 %s :I have %d clients and 0 servers"
+                % (self.nickname, len(server.clients))
+            )
 
         def mode_handler() -> None:
             if len(arguments) < 1:

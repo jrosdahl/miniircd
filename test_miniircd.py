@@ -922,10 +922,10 @@ class TestTwoChannelsStuff(TwoClientsTwoChannelsFixture):
         self.expect("lemur", r":apa!apa@127.0.0.1 PART #fisk :apa")
 
         self.send("apa", "MODE #fisk -k")
-        self.expect("apa", r":local\S+ 442 #fisk :.*")
+        self.expect("apa", r":local\S+ 442 apa #fisk :You're not on that channel")
 
         self.send("apa", "MODE #fisk +k boa")
-        self.expect("apa", r":local\S+ 442 #fisk :.*")
+        self.expect("apa", r":local\S+ 442 apa #fisk :You're not on that channel")
 
         self.send("apa", "JOIN #fisk")
         self.expect("apa", r":local\S+ 475 apa #fisk :.*")

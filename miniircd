@@ -447,7 +447,10 @@ class Client:
                             channel, b"set channel key to %s" % key, meta=True
                         )
                     else:
-                        self.reply(b"442 %s :You're not on that channel" % targetname)
+                        self.reply(
+                            b"442 %s %s :You're not on that channel"
+                            % (self.nickname, targetname)
+                        )
                 elif flag == b"-k":
                     if irc_lower(channel.name) in self.channels:
                         if not channel.set_state(channel.topic, None):
@@ -456,7 +459,10 @@ class Client:
                         self.message_channel(channel, b"MODE", msg, include_self=True)
                         self.channel_log(channel, b"removed channel key", meta=True)
                     else:
-                        self.reply(b"442 %s :You're not on that channel" % targetname)
+                        self.reply(
+                            b"442 %s %s :You're not on that channel"
+                            % (self.nickname, targetname)
+                        )
                 else:
                     self.reply(b"472 %s %s :Unknown MODE flag" % (self.nickname, flag))
             elif targetname == self.nickname:

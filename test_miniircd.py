@@ -423,6 +423,46 @@ def test_accept_retries_after_descriptor_exhaustion() -> None:
     assert server.clients[new_socket] is new_client.return_value
 
 
+def test_accept_keeps_client_when_logging_fails() -> None:
+    listener = Mock(spec=socket.socket)
+    sock = Mock(spec=socket.socket)
+    listener.accept.return_value = (sock, ("127.0.0.1", 12345))
+    server = Server.__new__(Server)
+    server.clients = {}
+    server.ssl_context = None
+    server.verbose = True
+    logger = Mock()
+    logger.info.side_effect = OSError
+    server.logger = logger
+
+    with (
+        patch("miniircd.Client") as client,
+        patch.object(sys, "stdout") as stdout,
+    ):
+        stdout.write.side_effect = BrokenPipeError
+        assert server._handle_server_socket(listener)
+
+    assert server.clients[sock] is client.return_value
+    sock.close.assert_not_called()
+    stdout.write.assert_called_once()
+    logger.info.assert_called_once()
+
+
+def test_debug_logging_failures_are_ignored() -> None:
+    server = Server.__new__(Server)
+    server.debug = True
+    logger = Mock()
+    logger.debug.side_effect = OSError
+    server.logger = logger
+
+    with patch.object(sys, "stdout") as stdout:
+        stdout.write.side_effect = BrokenPipeError
+        server.print_debug("Message")
+
+    stdout.write.assert_called_once()
+    logger.debug.assert_called_once_with("Message")
+
+
 def test_reads_socket_with_high_file_descriptor() -> None:
     if sys.platform != "linux":
         pytest.skip("Checks the Linux select() descriptor limit")

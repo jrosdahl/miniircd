@@ -6,6 +6,7 @@ Unreleased:
   * Allow backslashes in nicknames.
   * Retry accepting connections after socket errors.
   * Handle logging failures gracefully.
+  * Remove incomplete PID files when startup fails to write them.
   * Handle high-numbered socket descriptors on Linux.
   * Documented miniircd's limitations in untrusted environments.
   * Limit incoming IRC lines to 512 bytes, including the line ending.

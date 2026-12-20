@@ -10,6 +10,8 @@ import socket
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import FrameType
 from typing import IO
@@ -20,6 +22,28 @@ import pytest
 from miniircd import Channel, Client, Server
 
 SERVER_PORT = 16667
+
+
+def test_failed_pid_write_removes_incomplete_file(tmp_path: Path) -> None:
+    fdopen = os.fdopen
+
+    @contextmanager
+    def failing_writer(fd: int, mode: str) -> Iterator[Mock]:
+        with fdopen(fd, mode):
+            writer = Mock()
+            writer.write.side_effect = OSError(errno.ENOSPC, "No space left on device")
+            yield writer
+
+    server = Server.__new__(Server)
+    pid_file = tmp_path / "miniircd.pid"
+    with (
+        patch.object(os, "fdopen", side_effect=failing_writer),
+        patch.object(server, "print_error"),
+        pytest.raises(SystemExit),
+    ):
+        server.make_pid_file(pid_file)
+
+    assert not pid_file.exists()
 
 
 def test_registration_nick_change_releases_previous_nickname() -> None:

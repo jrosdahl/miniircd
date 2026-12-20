@@ -850,12 +850,16 @@ class Server:
         if self.state_dir:
             self.state_dir.mkdir(parents=True, exist_ok=True)
 
-    def make_pid_file(self, filename: str) -> None:
+    def make_pid_file(self, filename: Path) -> None:
+        fd = None
         try:
-            fd = os.open(filename, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o644)
-            os.write(fd, b"%i\n" % os.getpid())
-            os.close(fd)
-        except Exception:
+            fd = os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            with os.fdopen(fd, "w") as f:
+                f.write(f"{os.getpid()}\n")
+        except OSError:
+            if fd is not None:
+                with suppress(OSError):
+                    filename.unlink()
             self.print_error(f"Could not create PID file {filename!r}")
             sys.exit(1)
 

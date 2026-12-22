@@ -356,6 +356,9 @@ def test_output_queue_limit_disconnects_only_overflowing_client() -> None:
     sock.getpeername.return_value = ("127.0.0.1", 12345)
     other_socket = Mock(spec=socket.socket)
     other_client = Mock(spec=Client)
+    other_client.read_event = selectors.EVENT_READ
+    other_client.read_pending = False
+    other_client.write_retry_event = 0
     other_client.write_queue_size.return_value = 1
 
     server = Server.__new__(Server)
@@ -364,6 +367,7 @@ def test_output_queue_limit_disconnects_only_overflowing_client() -> None:
     server.logger = None
     server.nicknames = {}
     server.write_queue_overflows = set()
+    server.tls_handshakes = {}
     client = Client(server, sock)
     server.clients = {sock: client, other_socket: other_client}
 
@@ -402,6 +406,9 @@ def test_accept_retries_after_descriptor_exhaustion() -> None:
     new_socket = Mock(spec=socket.socket)
     existing_client = Mock(spec=Client)
     existing_client.socket = existing_socket
+    existing_client.read_event = selectors.EVENT_READ
+    existing_client.read_pending = False
+    existing_client.write_retry_event = 0
     existing_client.write_queue_size.return_value = 1
     listener.accept.side_effect = [
         OSError(errno.EMFILE, "Too many open files"),
@@ -411,6 +418,7 @@ def test_accept_retries_after_descriptor_exhaustion() -> None:
     server = Server.__new__(Server)
     server.clients = {existing_socket: existing_client}
     server.write_queue_overflows = set()
+    server.tls_handshakes = {}
     server.ssl_context = None
     read = selectors.EVENT_READ
     read_write = read | selectors.EVENT_WRITE
@@ -493,6 +501,124 @@ def test_debug_logging_failures_are_ignored() -> None:
     logger.debug.assert_called_once_with("Message")
 
 
+def test_tls_handshake_waits_for_socket_readiness() -> None:
+    import ssl
+
+    listener = Mock(spec=socket.socket)
+    sock = Mock(spec=socket.socket)
+    tls_socket = Mock(spec=ssl.SSLSocket)
+    listener.accept.return_value = (sock, ("127.0.0.1", 12345))
+    tls_context = Mock(spec=ssl.SSLContext)
+    tls_context.wrap_socket.return_value = tls_socket
+    tls_socket.do_handshake.side_effect = [ssl.SSLWantWriteError, None]
+    server = Server.__new__(Server)
+    server.clients = {}
+    server.tls_handshakes = {}
+    server.ssl_context = tls_context
+
+    assert server._handle_server_socket(listener)
+    sock.setblocking.assert_called_once_with(False)
+    tls_context.wrap_socket.assert_called_once_with(
+        sock, server_side=True, do_handshake_on_connect=False
+    )
+    tls_socket.do_handshake.assert_not_called()
+    deadline, events, address = server.tls_handshakes[tls_socket]
+    assert events == selectors.EVENT_READ
+
+    server._advance_tls_handshake(tls_socket)
+    assert server.tls_handshakes[tls_socket] == (
+        deadline,
+        selectors.EVENT_WRITE,
+        address,
+    )
+    assert not server.clients
+
+    with patch.object(server, "_add_client") as add_client:
+        server._advance_tls_handshake(tls_socket)
+    add_client.assert_called_once_with(tls_socket, address)
+    tls_socket.setblocking.assert_not_called()
+    assert not server.tls_handshakes
+
+
+def test_tls_read_retries_without_disconnecting() -> None:
+    import ssl
+
+    server = Mock(ipv6=False, cloak="", password="", debug=False)
+    sock = Mock(spec=ssl.SSLSocket)
+    sock.getpeername.return_value = ("127.0.0.1", 12345)
+    sock.fileno.return_value = 10
+    sock.recv.side_effect = [
+        ssl.SSLWantWriteError,
+        ssl.SSLWantReadError,
+        b"NICK alice\r\n",
+    ]
+    server.get_client.return_value = None
+    client = Client(server, sock, tls=True)
+
+    client.socket_readable_notification()
+    assert client.read_event == selectors.EVENT_WRITE
+    client.socket_readable_notification()
+    assert client.read_event == selectors.EVENT_READ
+    client.socket_readable_notification()
+    assert client.read_pending
+    assert client.nickname == b"alice"
+    sock.close.assert_not_called()
+
+
+def test_tls_write_retries_with_original_bytes() -> None:
+    import ssl
+
+    sock = Mock(spec=ssl.SSLSocket)
+    sock.getpeername.return_value = ("127.0.0.1", 12345)
+    sock.send.side_effect = [ssl.SSLWantWriteError, ssl.SSLWantReadError, 3, 12]
+    sock.recv.side_effect = ssl.SSLWantReadError
+    server = Server.__new__(Server)
+    server.ipv6 = server.debug = False
+    server.cloak = server.password = ""
+    server.tls_handshakes = {}
+    server.write_queue_overflows = set()
+    client = Client(server, sock, tls=True)
+    server.clients = {sock: client}
+
+    client.message(b"first")
+    client.socket_writable_notification()
+    client.message(b"second")
+    client.read_pending = True
+
+    read = selectors.EVENT_READ
+    write = selectors.EVENT_WRITE
+    key = Mock(fileobj=sock)
+    with patch("miniircd.selectors.PollSelector", create=True) as selector_type:
+        selector = selector_type.return_value.__enter__.return_value
+        selector.select.side_effect = [
+            [(key, write)],
+            [(key, read)],
+            [(key, write)],
+            KeyboardInterrupt,
+        ]
+        with pytest.raises(KeyboardInterrupt):
+            server.run([])
+
+    selector.register.assert_has_calls(
+        [
+            call(sock, write),
+            call(sock, read),
+            call(sock, read | write),
+            call(sock, read),
+        ]
+    )
+    assert selector.select.call_args_list == [call(10), call(10), call(0), call(0)]
+    assert sock.method_calls == [
+        call.getpeername(),
+        call.send(b"first\r\n"),
+        call.send(b"first\r\n"),
+        call.send(b"first\r\n"),
+        call.recv(1024),
+        call.send(b"st\r\nsecond\r\n"),
+    ]
+    assert client.write_queue_size() == 0
+
+
 def test_reads_socket_with_high_file_descriptor() -> None:
     if sys.platform != "linux":
         pytest.skip("Checks the Linux select() descriptor limit")
@@ -510,10 +636,14 @@ def test_reads_socket_with_high_file_descriptor() -> None:
         with socket.socket(fileno=fd) as high_reader:
             server = Server.__new__(Server)
             client = Mock(spec=Client)
+            client.read_event = selectors.EVENT_READ
+            client.read_pending = False
+            client.write_retry_event = 0
             client.write_queue_size.return_value = 0
             client.socket_readable_notification.side_effect = KeyboardInterrupt
             server.clients = {high_reader: client}
             server.write_queue_overflows = set()
+            server.tls_handshakes = {}
 
             writer.sendall(b"x")
             with pytest.raises(KeyboardInterrupt):

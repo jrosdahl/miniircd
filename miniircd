@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, cast
 from urllib.parse import quote_from_bytes
 
 if TYPE_CHECKING:
+    import ssl
     from collections.abc import Collection, Sequence
 
 Socket = socket.socket
@@ -154,9 +155,14 @@ class Client:
     )
     __valid_channelname_regexp = re.compile(rb"^[&#+!][^\x00\x07\x0a\x0d ,:]{0,50}$")
 
-    def __init__(self, server: Server, socket: Socket) -> None:
+    def __init__(self, server: Server, socket: Socket, *, tls: bool = False) -> None:
         self.server = server
         self.socket = socket
+        self.__tls = tls
+        self.read_event = selectors.EVENT_READ
+        self.read_pending = False
+        self.write_retry_event = 0
+        self.__pending_write: bytes | None = None
         # irc_lower(Channel name) --> Channel
         self.channels: dict[bytes, Channel] = {}
         self.nickname = b""
@@ -690,9 +696,27 @@ class Client:
         except KeyError:
             self.reply(b"421 %s %s :Unknown command" % (self.nickname, command))
 
-    def socket_readable_notification(self) -> None:
+    def __recv(self) -> bytes | None:
+        if not self.__tls:
+            return self.socket.recv(2**10)
+
+        from ssl import SSLWantReadError, SSLWantWriteError
+
         try:
-            data = self.socket.recv(2**10)
+            return self.socket.recv(2**10)
+        except SSLWantReadError:
+            return None
+        except SSLWantWriteError:
+            self.read_event = selectors.EVENT_WRITE
+            return None
+
+    def socket_readable_notification(self) -> None:
+        self.read_event = selectors.EVENT_READ
+        self.read_pending = False
+        try:
+            data = self.__recv()
+            if data is None:
+                return
             if self.server.debug:
                 host = self.host.decode(errors="ignore")
                 self.server.print_debug(f"[{host}:{self.port}] -> {data!r}")
@@ -701,6 +725,8 @@ class Client:
             data = b""
             quitmsg = str(e)
         if data:
+            # TLS can have buffered input even when the socket is not readable.
+            self.read_pending = self.__tls
             self.__readbuffer += data
             self.__parse_read_buffer()
             self.__timestamp = time.time()
@@ -708,9 +734,35 @@ class Client:
         else:
             self.disconnect(quitmsg)
 
+    def __send(self) -> int | None:
+        if not self.__tls:
+            return self.socket.send(self.__writebuffer)
+
+        from ssl import SSLWantReadError, SSLWantWriteError
+
+        # OpenSSL requires the same bytes on retry, even if the queue grows.
+        data = self.__pending_write or self.__writebuffer
+        try:
+            sent = self.socket.send(data)
+        except (SSLWantReadError, SSLWantWriteError) as e:
+            self.__pending_write = data
+            self.write_retry_event = (
+                selectors.EVENT_READ
+                if isinstance(e, SSLWantReadError)
+                else selectors.EVENT_WRITE
+            )
+            return None
+        self.__pending_write = None
+        self.write_retry_event = 0
+        # A TLS write can read ahead while handling protocol messages.
+        self.read_pending = True
+        return sent
+
     def socket_writable_notification(self) -> None:
         try:
-            sent = self.socket.send(self.__writebuffer)
+            sent = self.__send()
+            if sent is None:
+                return
             if self.server.debug:
                 head = self.__writebuffer[:sent]
                 host = self.host.decode(errors="ignore")
@@ -882,6 +934,9 @@ class Server:
 
         self.channels: dict[bytes, Channel] = {}  # key: irc_lower(channelname)
         self.clients: dict[Socket, Client] = {}
+        self.tls_handshakes: dict[
+            ssl.SSLSocket, tuple[float, int, tuple[str, int]]
+        ] = {}
         self.write_queue_overflows: set[Socket] = set()
         self.nicknames: dict[bytes, Client] = {}  # key: irc_lower(nickname)
         if self.channel_log_dir:
@@ -1108,7 +1163,14 @@ class Server:
                     listeners.append(listener)
                 else:
                     timeout = min(timeout, retry_at - monotonic_now)
-            if not listeners and not self.clients:
+            for sock, (deadline, _, _) in list(self.tls_handshakes.items()):
+                if deadline <= monotonic_now:
+                    del self.tls_handshakes[sock]
+                    with suppress(OSError):
+                        sock.close()
+                else:
+                    timeout = min(timeout, deadline - monotonic_now)
+            if not listeners and not self.clients and not self.tls_handshakes:
                 # Windows select() requires at least one socket.
                 time.sleep(timeout)
                 continue
@@ -1116,30 +1178,54 @@ class Server:
             with selector_type() as selector:
                 for listener in listeners:
                     selector.register(listener, selectors.EVENT_READ)
-                for sock, client in self.clients.items():
-                    events = selectors.EVENT_READ
-                    if client.write_queue_size() > 0:
-                        events |= selectors.EVENT_WRITE
+                for sock, (_, events, _) in self.tls_handshakes.items():
                     selector.register(sock, events)
-                ready = selector.select(timeout)
+                for sock, client in self.clients.items():
+                    events = client.write_retry_event
+                    if not events:
+                        events = client.read_event
+                        if client.read_pending:
+                            timeout = 0
+                        if (
+                            events == selectors.EVENT_READ
+                            and client.write_queue_size() > 0
+                        ):
+                            events |= selectors.EVENT_WRITE
+                    selector.register(sock, events)
+                ready = {
+                    cast(Socket, key.fileobj): events
+                    for key, events in selector.select(timeout)
+                }
 
-            for key, events in ready:
-                if not events & selectors.EVENT_READ:
-                    continue
-                x = cast(Socket, key.fileobj)
-                if x in self.clients:
-                    self.clients[x].socket_readable_notification()
-                elif not self._handle_server_socket(x):
-                    # The listener can stay readable while accept() is failing.
-                    accept_retry_at[x] = time.monotonic() + 1.0
-            for key, events in ready:
-                x = cast(Socket, key.fileobj)
-                if (
-                    events & selectors.EVENT_WRITE
-                    and x in self.clients
-                    and x not in self.write_queue_overflows
+            for sock, client in self.clients.items():
+                if client.read_pending and not client.write_retry_event:
+                    ready[sock] = ready.get(sock, 0) | selectors.EVENT_READ
+            for sock, events in ready.items():
+                ready_client = self.clients.get(sock)
+                if ready_client:
+                    if (
+                        not ready_client.write_retry_event
+                        and events & ready_client.read_event
+                    ):
+                        ready_client.socket_readable_notification()
+                elif sock in self.tls_handshakes:
+                    self._advance_tls_handshake(sock)
+                elif events & selectors.EVENT_READ and not self._handle_server_socket(
+                    sock
                 ):
-                    self.clients[x].socket_writable_notification()
+                    # The listener can stay readable while accept() is failing.
+                    accept_retry_at[sock] = time.monotonic() + 1.0
+            for sock, events in ready.items():
+                ready_client = self.clients.get(sock)
+                if (
+                    ready_client
+                    and events
+                    & (ready_client.write_retry_event or selectors.EVENT_WRITE)
+                    and ready_client.read_event == selectors.EVENT_READ
+                    and sock not in self.write_queue_overflows
+                    and ready_client.write_queue_size() > 0
+                ):
+                    ready_client.socket_writable_notification()
             now = time.time()
             if last_aliveness_check + 10 < now:
                 for client in list(self.clients.values()):
@@ -1161,19 +1247,56 @@ class Server:
 
         if self.ssl_context:
             try:
-                client = self.ssl_context.wrap_socket(client, server_side=True)
+                client.setblocking(False)
+                tls_socket = self.ssl_context.wrap_socket(
+                    client, server_side=True, do_handshake_on_connect=False
+                )
+                self.tls_handshakes[tls_socket] = (
+                    time.monotonic() + 10,
+                    selectors.EVENT_READ,
+                    (addr[0], addr[1]),
+                )
             except OSError as e:
                 self.print_error(
                     f"SSL error for connection from {addr[0]}:{addr[1]}: {e}"
                 )
-                return True
+                with suppress(OSError):
+                    client.close()
+        else:
+            self._add_client(client, (addr[0], addr[1]))
+        return True
+
+    def _advance_tls_handshake(self, pending_socket: Socket) -> None:
+        from ssl import SSLWantReadError, SSLWantWriteError
+
+        sock = cast("ssl.SSLSocket", pending_socket)
+        deadline, _, addr = self.tls_handshakes[sock]
         try:
-            self.clients[client] = Client(self, client)
+            sock.do_handshake()
+        except (SSLWantReadError, SSLWantWriteError) as e:
+            events = (
+                selectors.EVENT_READ
+                if isinstance(e, SSLWantReadError)
+                else selectors.EVENT_WRITE
+            )
+            self.tls_handshakes[sock] = (deadline, events, addr)
+            return
+        except OSError as e:
+            self.print_error(f"SSL error for connection from {addr[0]}:{addr[1]}: {e}")
+            with suppress(OSError):
+                sock.close()
+        else:
+            self._add_client(sock, addr)
+        del self.tls_handshakes[sock]
+
+    def _add_client(self, client: Socket, addr: tuple[str, int]) -> None:
+        tls = self.ssl_context is not None
+        try:
+            self.clients[client] = Client(self, client, tls=tls)
             self.print_info(f"Accepted connection from {addr[0]}:{addr[1]}.")
         except OSError:
             with suppress(OSError):
                 client.close()
-        return True
 
 
 _ircstring_translation = bytes.maketrans(

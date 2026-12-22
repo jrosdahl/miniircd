@@ -10,16 +10,18 @@ import socket
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from types import FrameType
-from typing import IO
+from typing import IO, TYPE_CHECKING
 from unittest.mock import Mock, call, mock_open, patch
 
 import pytest
 
 from miniircd import Channel, Client, Server
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from types import FrameType
 
 SERVER_PORT = 16667
 
@@ -66,7 +68,7 @@ def test_registration_nick_change_releases_previous_nickname() -> None:
 
 
 @pytest.mark.parametrize(
-    "legacy_name, distinct_name, filename",
+    ("legacy_name", "distinct_name", "filename"),
     [
         (b"#room_name", b"#room//name", "#room__name.state"),
         (b"#room_/name", b"#room/_name", "#room___name.state"),
@@ -660,7 +662,7 @@ class ServerFixture:
         self.start_server()
 
     def start_server(
-        self, persistent: bool = False, password: str | None = None
+        self, *, persistent: bool = False, password: str | None = None
     ) -> None:
         if persistent:
             self.state_dir = tempfile.mkdtemp()
@@ -706,7 +708,7 @@ class ServerFixture:
         self.expect(nick, rf":local\S+ 251 {nick} :.*")
         self.expect(nick, rf":local\S+ 422 {nick} :.*")
 
-    def shutDown(self) -> None:
+    def shut_down(self) -> None:
         os.kill(self.child_pid, signal.SIGTERM)
         os.waitpid(self.child_pid, 0)
         if self.state_dir:
@@ -716,7 +718,7 @@ class ServerFixture:
                 pass
 
     def teardown_method(self) -> None:
-        self.shutDown()
+        self.shut_down()
         for x in self.connections.values():
             x.close()
 
@@ -725,7 +727,7 @@ class ServerFixture:
         self.connections[nick].flush()
 
     def expect(self, nick: str, regexp: str) -> None:
-        def timeout_handler(signum: int, frame: FrameType | None) -> None:
+        def timeout_handler(_signum: int, _frame: FrameType | None) -> None:
             raise AssertionError(f"timeout while waiting for {regexp!r}")
 
         signal.signal(signal.SIGALRM, timeout_handler)

@@ -700,7 +700,11 @@ class ServerFixture:
         self.start_server()
 
     def start_server(
-        self, *, persistent: bool = False, password: str | None = None
+        self,
+        *,
+        persistent: bool = False,
+        password: str | None = None,
+        pid_file: Path | None = None,
     ) -> None:
         if persistent:
             self.state_dir = tempfile.mkdtemp()
@@ -718,6 +722,8 @@ class ServerFixture:
                 arguments.append(f"--state-dir={self.state_dir}")
             if password:
                 arguments.append(f"--password={password}")
+            if pid_file:
+                arguments.append(f"--pid-file={pid_file}")
             os.execv("./miniircd", arguments)
         # Parent.
         self.child_pid = pid
@@ -775,6 +781,18 @@ class ServerFixture:
         regexp = f"^{regexp}$".replace(r"local\S+", re.escape(self.server_name))
         m = re.match(regexp, line)
         assert m is not None, f"Regexp {regexp!r} didn't match {line!r}"
+
+
+def test_sigterm_removes_pid_file(tmp_path: Path) -> None:
+    pid_file = tmp_path / "miniircd.pid"
+    server = ServerFixture()
+    server.start_server(pid_file=pid_file)
+    try:
+        server.connect("apa")
+        assert pid_file.is_file()
+    finally:
+        server.teardown_method()
+    assert not pid_file.exists()
 
 
 class TwoClientsTwoChannelsFixture(ServerFixture):

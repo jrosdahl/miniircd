@@ -25,6 +25,7 @@ import logging
 import os
 import re
 import selectors
+import signal
 import socket
 import string
 import sys
@@ -1481,6 +1482,7 @@ def main() -> None:
     if pid_file:
         server.make_pid_file(pid_file)
     try:
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         server.start()
     except KeyboardInterrupt:
         server.print_error("Interrupted.")

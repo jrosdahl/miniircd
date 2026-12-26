@@ -1166,8 +1166,10 @@ class TestPersistentState(ServerFixture):
         self.send("apa", "TOPIC #fisk :molusk")
         self.expect("apa", r":apa!apa@127.0.0.1 TOPIC #fisk :molusk")
 
-        self.send("apa", "MODE #fisk +k skunk")
+        self.send("apa", "MODE #fisk +k sku,nk")
         self.expect("apa", r":apa!apa@127.0.0.1 MODE #fisk \+k skunk")
+
+        self.send("apa", "MODE #fisk +k ,,,")
 
         self.send("apa", "PART #fisk")
         self.expect("apa", r":apa!apa@127.0.0.1 PART #fisk :apa")

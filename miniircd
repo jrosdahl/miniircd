@@ -443,8 +443,10 @@ class Client:
                     if len(arguments) < 3:
                         self.reply_461(b"MODE")
                         return
-                    key = arguments[2]
+                    key = arguments[2].replace(b",", b"")
                     if irc_lower(channel.name) in self.channels:
+                        if not key:
+                            return
                         if not channel.set_state(channel.topic, key):
                             return
                         msg = b"%s +k %s" % (channel.name, key)

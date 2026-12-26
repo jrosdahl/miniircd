@@ -30,6 +30,7 @@ Unreleased:
   * Report invalid TLS options as usage errors.
   * Send RPL_LUSERME in response to LUSERS.
   * Include the client's nickname in ERR_NOTONCHANNEL replies to TOPIC and MODE.
+  * Remove commas from channel keys.
 
 2.3 (2023-12-22):
 

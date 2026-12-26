@@ -34,7 +34,12 @@ def test_runtime_directories_created_after_privilege_drop(
     jail = tmp_path / "jail"
     jail.mkdir()
     monkeypatch.chdir(tmp_path)
-    argv = ["miniircd", "--state-dir=state", "--channel-log-dir=logs"]
+    argv = [
+        "miniircd",
+        "--state-dir=state",
+        "--channel-log-dir=logs",
+        "--pid-file=miniircd.pid",
+    ]
     if chroot:
         argv.append("--chroot=jail")
     monkeypatch.setattr(sys, "argv", argv)
@@ -43,6 +48,7 @@ def test_runtime_directories_created_after_privilege_drop(
     # Simulate the daemon changing its working directory before starting.
     monkeypatch.chdir(jail)
     runtime_dir = jail if chroot else tmp_path
+    pid_file = runtime_dir / "miniircd.pid"
 
     def check_directories_not_created(_uid: int) -> None:
         setgroups.assert_called_once_with([])
@@ -50,18 +56,24 @@ def test_runtime_directories_created_after_privilege_drop(
         assert not (tmp_path / "logs").exists()
         assert not (jail / "state").exists()
         assert not (jail / "logs").exists()
+        assert not (tmp_path / "miniircd.pid").exists()
+        assert not (jail / "miniircd.pid").exists()
+
+    def check_pid_file(_sockets: list[socket.socket]) -> None:
+        assert pid_file.read_text() == f"{os.getpid()}\n"
 
     with (
         patch.object(os, "chroot"),
         patch.object(os, "setgroups") as setgroups,
         patch.object(os, "setgid"),
         patch.object(os, "setuid", side_effect=check_directories_not_created),
-        patch.object(server, "run"),
+        patch.object(server, "run", side_effect=check_pid_file),
     ):
         server.start()
 
     assert (runtime_dir / "state" / ".miniircd-state-v1").is_file()
     assert (runtime_dir / "logs").is_dir()
+    assert not pid_file.exists()
 
 
 def test_failed_pid_write_removes_incomplete_file(tmp_path: Path) -> None:

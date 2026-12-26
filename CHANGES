@@ -27,6 +27,7 @@ Unreleased:
   * Create state and channel log directories after entering the chroot and
     dropping privileges.
   * Clear supplementary groups when dropping privileges.
+  * Create PID files after entering the chroot and dropping privileges.
   * Keep NAMES queries from creating empty channels.
   * Allow NAMES queries for keyed channels.
   * Report invalid TLS options as usage errors.

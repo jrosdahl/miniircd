@@ -900,11 +900,14 @@ class Server:
         self.chroot = args.chroot.absolute() if args.chroot else None
         self.setuid = setuid
         self.state_dir = args.state_dir
+        self.pid_file = args.pid_file
         if not self.chroot:
             if self.channel_log_dir:
                 self.channel_log_dir = self.channel_log_dir.absolute()
             if self.state_dir:
                 self.state_dir = self.state_dir.absolute()
+            if self.pid_file:
+                self.pid_file = self.pid_file.resolve()
         self.log_file = args.log_file
         self.log_max_bytes = args.log_max_size * 1024 * 1024
         self.log_count = args.log_count
@@ -1113,23 +1116,28 @@ class Server:
             os.setuid(self.setuid[0])
             self.print_info(f"Setting uid:gid to {self.setuid[0]}:{self.setuid[1]}")
 
-        if self.channel_log_dir:
-            self.channel_log_dir.mkdir(parents=True, exist_ok=True)
-        if self.state_dir:
-            self.state_dir.mkdir(parents=True, exist_ok=True)
+        if self.pid_file:
+            self.make_pid_file(self.pid_file)
+        try:
+            if self.channel_log_dir:
+                self.channel_log_dir.mkdir(parents=True, exist_ok=True)
+            if self.state_dir:
+                self.state_dir.mkdir(parents=True, exist_ok=True)
 
-        self.init_logging()
-        try:
-            self._upgrade_channel_state()
-        except (OSError, ValueError) as e:
-            self.print_error(f"Could not upgrade channel state: {e}")
-            sys.exit(1)
-        try:
+            self.init_logging()
+            try:
+                self._upgrade_channel_state()
+            except (OSError, ValueError) as e:
+                self.print_error(f"Could not upgrade channel state: {e}")
+                sys.exit(1)
             self.run(serversockets)
         except Exception:
             if self.logger:
                 self.logger.exception("Fatal exception")
             raise
+        finally:
+            if self.pid_file:
+                self.remove_pid_file(self.pid_file)
 
     def init_logging(self) -> None:
         if not self.log_file:
@@ -1476,19 +1484,13 @@ def main() -> None:
             ap.error(f"bad port: {port!r}")
 
     server = Server(args, ports, setuid)
-    pid_file = args.pid_file.resolve() if args.pid_file else None
     if args.daemon:
         server.daemonize()
-    if pid_file:
-        server.make_pid_file(pid_file)
     try:
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         server.start()
     except KeyboardInterrupt:
         server.print_error("Interrupted.")
-    finally:
-        if pid_file:
-            server.remove_pid_file(pid_file)
 
 
 if __name__ == "__main__":

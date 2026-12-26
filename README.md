@@ -80,9 +80,9 @@ below keeps the MOTD and SSL PEM files in the jail.
 
     cp miniircd.pem motd.txt /var/jail/miniircd
 
-Specify `--state-dir`, `--channel-log-dir` and `--motd` as paths inside the jail.
-miniircd loads the PEM file before entering the jail, so specify
-`--ssl-pem-file` as an absolute path on the host.
+Specify `--state-dir`, `--channel-log-dir`, `--motd` and `--pid-file` as paths
+inside the jail. miniircd loads the PEM file before entering the jail, so
+specify `--ssl-pem-file` as an absolute path on the host.
 
     miniircd --state-dir=/ --channel-log-dir=/ --motd=/motd.txt \
         --setuid=nobody --ssl-pem-file=/var/jail/miniircd/miniircd.pem \
@@ -90,8 +90,8 @@ miniircd loads the PEM file before entering the jail, so specify
 
 Make sure your jail is writable by whatever user/group you are running the
 server as. Also, keep your jail clean. Ideally it should only contain the files
-mentioned above and the state/log files from miniircd. You should **not** place
-the miniircd script itself, or any executables, in the jail. In the end it
+mentioned above and the state/log/PID files from miniircd. You should **not**
+place the miniircd script itself, or any executables, in the jail. In the end it
 should look something like this:
 
     # ls -alR /var/jail/miniircd

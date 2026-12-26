@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 
 Socket = socket.socket
 
-VERSION = "2.3"
+VERSION = "2.4"
 MAX_LINE_BYTES = 512
 MAX_OUTPUT_QUEUE_BYTES = 64 * 1024
 STATE_HEADER = b"# miniircd channel state v1\n"

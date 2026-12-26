@@ -1,4 +1,4 @@
-Unreleased:
+2.4 (2026-12-26):
 
   * miniircd now requires Python 3.9 or newer.
   * Keep the server running when a client disconnects before its connection

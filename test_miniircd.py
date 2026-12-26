@@ -45,6 +45,7 @@ def test_runtime_directories_created_after_privilege_drop(
     runtime_dir = jail if chroot else tmp_path
 
     def check_directories_not_created(_uid: int) -> None:
+        setgroups.assert_called_once_with([])
         assert not (tmp_path / "state").exists()
         assert not (tmp_path / "logs").exists()
         assert not (jail / "state").exists()
@@ -52,6 +53,7 @@ def test_runtime_directories_created_after_privilege_drop(
 
     with (
         patch.object(os, "chroot"),
+        patch.object(os, "setgroups") as setgroups,
         patch.object(os, "setgid"),
         patch.object(os, "setuid", side_effect=check_directories_not_created),
         patch.object(server, "run"),

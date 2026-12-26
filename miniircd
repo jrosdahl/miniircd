@@ -1107,6 +1107,7 @@ class Server:
             os.chroot(self.chroot)
             self.print_info(f"Changed root directory to {self.chroot}")
         if self.setuid:
+            os.setgroups([])
             os.setgid(self.setuid[1])
             os.setuid(self.setuid[0])
             self.print_info(f"Setting uid:gid to {self.setuid[0]}:{self.setuid[1]}")

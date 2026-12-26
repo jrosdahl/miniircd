@@ -888,6 +888,11 @@ class TestBasicStuff(ServerFixture):
         self.send("apa", "LIST #missing")
         self.expect("apa", r":local\S+ 323 apa :End of LIST")
 
+    def test_who_for_nonexistent_channel(self) -> None:
+        self.connect("apa")
+        self.send("apa", "WHO #missing")
+        self.expect("apa", r":local\S+ 315 apa #missing :End of WHO list")
+
     def test_bad_ping(self) -> None:
         self.connect("apa")
         self.send("apa", "PING")

@@ -638,7 +638,7 @@ class Client:
                             member.realname,
                         )
                     )
-                self.reply(b"315 %s %s :End of WHO list" % (self.nickname, targetname))
+            self.reply(b"315 %s %s :End of WHO list" % (self.nickname, targetname))
 
         def whois_handler() -> None:
             if len(arguments) < 1:

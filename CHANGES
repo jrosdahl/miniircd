@@ -36,6 +36,7 @@ Unreleased:
   * Include the client's nickname in ERR_NOTONCHANNEL replies to TOPIC and MODE.
   * Remove commas from channel keys.
   * Send WALLOPS messages only to registered clients.
+  * Send RPL_ENDOFWHO for WHO queries for nonexistent channels.
 
 2.3 (2023-12-22):
 

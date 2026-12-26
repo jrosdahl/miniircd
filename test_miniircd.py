@@ -358,6 +358,43 @@ def test_disconnect_cleans_up_after_channel_log_failure() -> None:
     assert not server.nicknames
 
 
+def test_wallops_only_reaches_registered_clients() -> None:
+    server = Mock(
+        ipv6=False,
+        cloak="",
+        password="secret",
+        debug=False,
+        clients={},
+    )
+    server.name = b"localhost"
+    server.get_client.return_value = None
+    server.get_motd_lines.return_value = []
+    clients = []
+    for commands in [
+        b"PASS secret\r\nNICK alice\r\nUSER alice * * :Alice\r\n",
+        b"PASS secret\r\nNICK bob\r\nUSER bob * * :Bob\r\n",
+        b"CAP LS\r\n",
+        b"PASS secret\r\nCAP LS\r\nNICK carol\r\nUSER carol * * :Carol\r\n",
+    ]:
+        sock = Mock(spec=socket.socket)
+        sock.getpeername.return_value = ("127.0.0.1", 12345)
+        sock.fileno.return_value = 10
+        sock.recv.return_value = commands
+        client = Client(server, sock)
+        server.clients[sock] = client
+        clients.append(client)
+        client.socket_readable_notification()
+
+    sizes = [client.write_queue_size() for client in clients]
+    with patch.object(clients[0].socket, "recv", return_value=b"WALLOPS :Hello\r\n"):
+        clients[0].socket_readable_notification()
+
+    received = [
+        client.write_queue_size() > size for client, size in zip(clients, sizes)
+    ]
+    assert received == [True, True, False, False]
+
+
 def test_quit_stops_processing_buffered_commands() -> None:
     server = Mock(ipv6=False, cloak="", password="", debug=False)
     sock = Mock(spec=socket.socket)

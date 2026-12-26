@@ -613,10 +613,11 @@ class Client:
                 return
             message = arguments[0]
             for client in server.clients.values():
-                client.message(
-                    b":%s NOTICE %s :Global notice: %s"
-                    % (self.prefix, client.nickname, message)
-                )
+                if client.__handle_command == client.__command_handler:
+                    client.message(
+                        b":%s NOTICE %s :Global notice: %s"
+                        % (self.prefix, client.nickname, message)
+                    )
 
         def who_handler() -> None:
             if len(arguments) < 1:

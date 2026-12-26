@@ -894,9 +894,14 @@ class Server:
         self.ipv6 = args.ipv6
         self.debug = args.debug
         self.channel_log_dir = args.channel_log_dir
-        self.chroot = args.chroot
+        self.chroot = args.chroot.absolute() if args.chroot else None
         self.setuid = setuid
         self.state_dir = args.state_dir
+        if not self.chroot:
+            if self.channel_log_dir:
+                self.channel_log_dir = self.channel_log_dir.absolute()
+            if self.state_dir:
+                self.state_dir = self.state_dir.absolute()
         self.log_file = args.log_file
         self.log_max_bytes = args.log_max_size * 1024 * 1024
         self.log_count = args.log_count
@@ -939,10 +944,6 @@ class Server:
         ] = {}
         self.write_queue_overflows: set[Socket] = set()
         self.nicknames: dict[bytes, Client] = {}  # key: irc_lower(nickname)
-        if self.channel_log_dir:
-            self.channel_log_dir.mkdir(parents=True, exist_ok=True)
-        if self.state_dir:
-            self.state_dir.mkdir(parents=True, exist_ok=True)
 
     def make_pid_file(self, filename: Path) -> None:
         fd = None
@@ -1107,6 +1108,11 @@ class Server:
             os.setgid(self.setuid[1])
             os.setuid(self.setuid[0])
             self.print_info(f"Setting uid:gid to {self.setuid[0]}:{self.setuid[1]}")
+
+        if self.channel_log_dir:
+            self.channel_log_dir.mkdir(parents=True, exist_ok=True)
+        if self.state_dir:
+            self.state_dir.mkdir(parents=True, exist_ok=True)
 
         self.init_logging()
         try:

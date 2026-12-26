@@ -17,13 +17,49 @@ from unittest.mock import Mock, call, mock_open, patch
 
 import pytest
 
-from miniircd import Channel, Client, Server
+from miniircd import Channel, Client, Server, parse_args
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from types import FrameType
 
 SERVER_PORT = 16667
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Requires Unix startup options")
+@pytest.mark.parametrize("chroot", [False, True])
+def test_runtime_directories_created_after_privilege_drop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, chroot: bool
+) -> None:
+    jail = tmp_path / "jail"
+    jail.mkdir()
+    monkeypatch.chdir(tmp_path)
+    argv = ["miniircd", "--state-dir=state", "--channel-log-dir=logs"]
+    if chroot:
+        argv.append("--chroot=jail")
+    monkeypatch.setattr(sys, "argv", argv)
+    _, args = parse_args()
+    server = Server(args, [], (123, 456))
+    # Simulate the daemon changing its working directory before starting.
+    monkeypatch.chdir(jail)
+    runtime_dir = jail if chroot else tmp_path
+
+    def check_directories_not_created(_uid: int) -> None:
+        assert not (tmp_path / "state").exists()
+        assert not (tmp_path / "logs").exists()
+        assert not (jail / "state").exists()
+        assert not (jail / "logs").exists()
+
+    with (
+        patch.object(os, "chroot"),
+        patch.object(os, "setgid"),
+        patch.object(os, "setuid", side_effect=check_directories_not_created),
+        patch.object(server, "run"),
+    ):
+        server.start()
+
+    assert (runtime_dir / "state" / ".miniircd-state-v1").is_file()
+    assert (runtime_dir / "logs").is_dir()
 
 
 def test_failed_pid_write_removes_incomplete_file(tmp_path: Path) -> None:

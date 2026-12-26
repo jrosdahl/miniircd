@@ -47,7 +47,7 @@ if TYPE_CHECKING:
 Socket = socket.socket
 
 VERSION = "2.3"
-MAX_INPUT_LINE_BYTES = 512
+MAX_LINE_BYTES = 512
 MAX_OUTPUT_QUEUE_BYTES = 64 * 1024
 STATE_HEADER = b"# miniircd channel state v1\n"
 
@@ -214,9 +214,9 @@ class Client:
         lines = self.__readbuffer.split(b"\n")
         self.__readbuffer = lines.pop()
         # Each line needs one byte for the LF, including the unfinished line.
-        too_long = len(self.__readbuffer) >= MAX_INPUT_LINE_BYTES
+        too_long = len(self.__readbuffer) >= MAX_LINE_BYTES
         for line in lines:
-            if len(line) >= MAX_INPUT_LINE_BYTES:
+            if len(line) >= MAX_LINE_BYTES:
                 too_long = True
                 break
             line = line.removesuffix(b"\r")
@@ -362,7 +362,7 @@ class Client:
             names = b""
             # Max length: reply prefix ":server_name(space)" plus CRLF in
             # the end.
-            names_max_len = 512 - (len(server.name) + 2 + 2)
+            names_max_len = MAX_LINE_BYTES - (len(server.name) + 2 + 2)
             for name in sorted(x.nickname for x in channel.members):
                 if not names:
                     names = names_prefix + name
@@ -787,6 +787,7 @@ class Client:
         self.server.remove_client(self, quitmsg.encode())
 
     def message(self, msg: bytes) -> None:
+        msg = msg[: MAX_LINE_BYTES - 2]
         if self.write_queue_size() + len(msg) + 2 > MAX_OUTPUT_QUEUE_BYTES:
             self.server.write_queue_overflows.add(self.socket)
         else:

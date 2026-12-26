@@ -954,6 +954,11 @@ class TestBasicStuff(ServerFixture):
         self.send("apa", "PRIVMSG lemur :fisk")
         self.expect("lemur", r":apa!apa@127.0.0.1 PRIVMSG lemur :fisk")
 
+        message = "PRIVMSG lemur :"
+        message += "x" * (510 - len(message))
+        self.send("apa", message)
+        self.expect("lemur", re.escape(f":apa!apa@127.0.0.1 {message}"[:510]))
+
     def test_privmsg_to_nobody(self) -> None:
         self.connect("apa")
         self.send("apa", "PRIVMSG lemur :fisk")

@@ -1212,6 +1212,9 @@ class TestPersistentState(ServerFixture):
         self.send("apa", "JOIN #fisk")
         self.expect("apa", r":local\S+ 475 apa #fisk :.*")
 
+        self.send("apa", "LIST")
+        self.expect("apa", r":local\S+ 323 apa :End of LIST")
+
         self.send("apa", "JOIN #fisk skunk")
         self.expect("apa", r":apa!apa@127.0.0.1 JOIN #fisk")
         self.expect("apa", r":local\S+ 332 apa #fisk :molusk")

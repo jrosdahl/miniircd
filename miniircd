@@ -339,6 +339,8 @@ class Client:
             if for_join:
                 key = channel.key
                 if key is not None and (len(keys) <= i or key != keys[i]):
+                    if not channel.members:
+                        server.remove_channel(channel)
                     self.reply(
                         b"475 %s %s :Cannot join channel (+k) - bad key"
                         % (self.nickname, channelname)

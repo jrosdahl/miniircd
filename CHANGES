@@ -29,6 +29,7 @@ Unreleased:
   * Clear supplementary groups when dropping privileges.
   * Create PID files after entering the chroot and dropping privileges.
   * Keep NAMES queries from creating empty channels.
+  * Keep failed JOINs from creating empty channels.
   * Allow NAMES queries for keyed channels.
   * Report invalid TLS options as usage errors.
   * Send RPL_LUSERME in response to LUSERS.
